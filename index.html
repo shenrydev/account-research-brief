@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- The page may contact two addresses and no others: the two model providers,
+         and only when you press Send in the optional AI mode. The browser enforces this. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://api.anthropic.com https://api.openai.com; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>Account Research Brief</title>
+    <meta
+      name="description"
+      content="Paste what you already have about one account and get a one-page brief with fixed sections, every signal quoted from your own text. Runs in your browser. Never fetches a URL. No signup, no tracking."
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script src="guard.js"></script>
+  </head>
+  <body>
+    <p class="framed-note">
+      This tool only runs on its own page.
+      <a href="https://shenrydev.github.io/account-research-brief/" target="_top" rel="noopener">Open the Account Research Brief</a>.
+    </p>
+    <noscript><p class="noscript-note">This tool needs JavaScript. The brief is built in your browser.</p></noscript>
+    <main>
+      <header>
+        <p class="eyebrow">Open source GTM tool</p>
+        <h1>Account Research Brief</h1>
+        <p class="lede">
+          Paste what you already have about one account. Get a one-page brief with the same six
+          sections every time, and every signal quoted from your own text.
+        </p>
+        <p class="privacy">
+          <span class="dot" aria-hidden="true"></span>
+          It works only from the text you paste. It never fetches a URL, never scrapes a site and
+          never looks anything up. The optional AI step sends only what you approve, straight to the
+          provider you pick.
+        </p>
+      </header>
+
+      <section id="paste" class="panel no-print" aria-labelledby="paste-title">
+        <h2 id="paste-title">1. Paste what you have</h2>
+        <p class="body">
+          Your notes, a CRM row, text copied from the company's own site, a press release. One box
+          for each source, with a name, so every line of the brief can say where it came from. The
+          text stays in this page.
+        </p>
+        <div class="field">
+          <label for="account">Account name (optional)</label>
+          <input id="account" type="text" maxlength="80" autocomplete="off" spellcheck="false" />
+        </div>
+        <div id="sources"></div>
+        <p class="help" id="source-caps">
+          Up to 6 sources, 20,000 characters each. Longer text is cut at that length and the page says so.
+        </p>
+        <div class="actions">
+          <button type="button" id="add-source" class="button">Add a source</button>
+          <button type="button" id="load-example" class="button">Load an example</button>
+          <button type="button" id="clear" class="button">Clear everything</button>
+          <span id="load-status" class="help" role="status"></span>
+        </div>
+      </section>
+
+      <section id="offer" class="panel no-print" aria-labelledby="offer-title">
+        <h2 id="offer-title">2. Your offer and signal words (optional)</h2>
+        <p class="body">
+          What you sell and who you sell to. The rules-only brief prints it at the top and does
+          nothing else with it. The AI brief sends it, so the model can write priorities and
+          questions that fit what you sell.
+        </p>
+        <div class="field">
+          <label for="sell">What you sell</label>
+          <textarea id="sell" rows="2" maxlength="600" spellcheck="true" autocomplete="off"></textarea>
+        </div>
+        <div class="field">
+          <label for="buyers">Who you sell to</label>
+          <textarea id="buyers" rows="2" maxlength="600" spellcheck="true" autocomplete="off"></textarea>
+        </div>
+        <details id="words-box">
+          <summary>Edit the signal words</summary>
+          <div class="field">
+            <label for="signal-words">Signal words, one group on a line: a name, a colon, then words with commas between them</label>
+            <textarea id="signal-words" rows="8" spellcheck="false" autocomplete="off" aria-describedby="words-help"></textarea>
+            <p class="help" id="words-help">
+              A word matches at the start of a word, so "launch" also finds "launched". The starting
+              list is an example to edit, not a standard. Up to 12 groups of up to 24 words.
+            </p>
+          </div>
+          <p id="words-error" class="error" role="alert" hidden></p>
+          <div class="actions">
+            <button type="button" id="reset-words" class="button">Reset to the starting list</button>
+          </div>
+        </details>
+        <div class="actions">
+          <button type="button" id="save-profile" class="button">Save profile as a file</button>
+          <span id="profile-status" class="help" role="status"></span>
+        </div>
+        <div class="field file-field">
+          <label for="profile-file">Load a profile file</label>
+          <input id="profile-file" type="file" accept=".json,application/json" aria-describedby="profile-help" />
+          <p class="help" id="profile-help">
+            A profile file holds your offer and your signal words only. It never holds the account
+            name, your pasted sources, a brief or a key. Nothing on this page is saved in the browser.
+          </p>
+        </div>
+        <p id="profile-error" class="error" role="alert" hidden></p>
+      </section>
+
+      <section id="results" class="results" aria-labelledby="results-title" tabindex="-1">
+        <h2 id="results-title">3. The brief</h2>
+        <p id="results-empty" class="body">Paste some text above, or press "Load an example", and the brief appears here as you type.</p>
+        <div id="results-body" hidden>
+          <div class="field no-print" id="view-field" hidden>
+            <label for="brief-view">Which brief to show</label>
+            <select id="brief-view">
+              <option value="ai">The AI brief</option>
+              <option value="rules">The rules-only brief</option>
+            </select>
+            <p class="help" id="view-note"></p>
+          </div>
+          <p id="brief-account" class="headline"></p>
+          <p id="brief-note" class="mode-note"></p>
+          <p id="brief-sources" class="help"></p>
+          <p id="brief-cut" class="help warn" hidden></p>
+          <div id="brief-offer"></div>
+          <div id="brief-sections"></div>
+          <div class="actions no-print">
+            <button type="button" id="copy-md" class="button">Copy as Markdown</button>
+            <button type="button" id="download-md" class="button">Download .md</button>
+            <button type="button" id="print" class="button">Print</button>
+            <span id="copy-status" class="help" role="status"></span>
+          </div>
+          <div id="copy-box" class="copy-box no-print" hidden>
+            <label for="copy-text" id="copy-box-label">Copy this text</label>
+            <textarea id="copy-text" rows="8" readonly spellcheck="false"></textarea>
+          </div>
+          <p class="help no-print">
+            There is no link to share a brief. Your pasted text may be confidential, so it is never
+            put in an address. To hand a brief to someone, copy it, download it or print it.
+          </p>
+        </div>
+      </section>
+
+      <section id="ai" class="panel no-print" aria-labelledby="ai-title">
+        <h2 id="ai-title">4. AI brief (optional, bring your own key)</h2>
+        <p class="body">
+          The rules can only find words. If you have an API key from a model provider, a model can
+          read the sources you tick and write the judgement sections too: a summary, likely
+          priorities, questions for a first call and what is missing. This step is off until you press Send.
+        </p>
+        <ul class="plain" id="ai-facts">
+          <li>
+            <strong>Where it goes.</strong> One request goes straight from your browser to the provider
+            you pick. There is no server of ours in between, and we never see your key or your text.
+          </li>
+          <li>
+            <strong>What is sent.</strong> The sources you tick below, the account name and your offer
+            text. Nothing else. You see the exact request before anything is sent.
+          </li>
+          <li>
+            <strong>Quotes are checked.</strong> Every signal must come with a quote. The page looks
+            for each quote in the sources you sent. A quote that is not there is marked "Not found in
+            your sources" and shown apart.
+          </li>
+          <li>
+            <strong>Your key.</strong> It is held in this page's memory only. It is never saved,
+            never put in a link or a download, and it is gone when you reload or press "Forget key".
+          </li>
+          <li>
+            <strong>Use a restricted key.</strong> Create a key just for this, with a low spending
+            limit and only the access it needs, and revoke it when you are done.
+          </li>
+          <li>
+            <strong>A draft to check.</strong> A model can be wrong, and text inside a pasted source
+            could try to steer it. A checked quote shows the words are in your text, not that the
+            model read them correctly.
+          </li>
+        </ul>
+
+        <div class="settings">
+          <div class="field">
+            <label for="provider">Provider</label>
+            <select id="provider"></select>
+          </div>
+          <div class="field">
+            <label for="model">Model id</label>
+            <input id="model" type="text" maxlength="100" autocomplete="off" spellcheck="false" autocapitalize="off" list="model-list" aria-describedby="model-help" />
+            <datalist id="model-list"></datalist>
+            <p class="help" id="model-help">An example default. Model names change, so type the one your key can use.</p>
+          </div>
+        </div>
+        <div class="field">
+          <label for="api-key">API key</label>
+          <input id="api-key" type="password" maxlength="400" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="key-help" />
+          <p class="help" id="key-help">Sent only to the provider above, in a request header. Never stored.</p>
+        </div>
+        <div class="actions">
+          <button type="button" id="forget-key" class="button">Forget key</button>
+          <span id="key-status" class="help" role="status">No key held.</span>
+        </div>
+
+        <fieldset class="columns">
+          <legend>Sources to send</legend>
+          <div id="ai-sources" class="checks"></div>
+          <p class="help" id="ai-plan" role="status"></p>
+        </fieldset>
+        <div class="actions">
+          <button type="button" id="ai-preview" class="button">Preview what will be sent</button>
+        </div>
+        <p id="ai-error" class="error" role="alert" hidden></p>
+
+        <div id="ai-preview-box" class="preview" hidden>
+          <p class="body" id="ai-preview-count"></p>
+          <p class="body" id="ai-preview-what"></p>
+          <label for="ai-preview-body">The exact request body</label>
+          <textarea id="ai-preview-body" rows="14" readonly spellcheck="false"></textarea>
+          <div class="actions">
+            <button type="button" id="ai-send" class="button button-strong">Send</button>
+            <button type="button" id="ai-stop" class="button" disabled>Stop</button>
+          </div>
+        </div>
+        <p id="ai-progress" class="body" role="status"></p>
+      </section>
+
+      <section id="how" class="panel" aria-labelledby="how-title">
+        <h2 id="how-title">How this is worked out</h2>
+        <ul class="plain">
+          <li>
+            <strong>Sentences.</strong> Each source is split into lines, and each line into
+            sentences at a full stop, question mark or exclamation mark followed by a capital letter
+            or a digit.
+          </li>
+          <li>
+            <strong>Signals.</strong> A sentence is a signal if it holds one of your signal words at
+            the start of a word. It is quoted as it stands, with its group and its source. At most 6
+            are shown for a group and 30 in all.
+          </li>
+          <li>
+            <strong>What the company does.</strong> Up to 4 sentences that hold a phrase such as "is
+            a", "provides" or "founded in", or a line that starts with "Industry:". They are quoted,
+            not summarized.
+          </li>
+          <li>
+            <strong>People.</strong> Two or three capitalized words next to a job title, such as
+            "Name Surname, VP of Sales" or "CEO Name Surname". A person with no title beside the name is not found.
+          </li>
+          <li>
+            <strong>Numbers and dates.</strong> Money, percentages and counts with a unit from a fixed
+            list, such as "420 employees". Dates written with a month and a year, as 2026-03-03, as a
+            quarter, or as a year after a word such as "in" or "by".
+          </li>
+          <li>
+            <strong>Judgement sections.</strong> Likely priorities and questions for a first call are
+            marked "needs a model or a person" in the rules-only brief. The rules never write them.
+          </li>
+          <li>
+            <strong>The quote check.</strong> In an AI brief, a quote passes only if it is a piece of a
+            source you sent, ignoring capitals, line breaks, extra spaces and curly or straight quote
+            marks. A changed word fails. A quote under 8 characters is too short to check and fails.
+            A person passes only if the name is in the sources too.
+          </li>
+        </ul>
+      </section>
+
+      <section id="limits" class="panel" aria-labelledby="limits-title">
+        <h2 id="limits-title">Limits</h2>
+        <ul class="plain">
+          <li>
+            The rules-only brief is a word finder, not research. It misses anything worded in a way
+            the rules do not expect, and it quotes a sentence when a signal word is used in another sense.
+          </li>
+          <li>It knows nothing that is not in your pasted text. It cannot tell you if the text is wrong or out of date.</li>
+          <li>Up to 6 sources of 20,000 characters each, an account name of 80 characters and 600 characters for each offer box.</li>
+          <li>English wording only. Names in other scripts, and dates written as 03/04/2026, are not found.</li>
+          <li>
+            A checked quote proves the words are in your sources. It does not prove the model's
+            reading of them, its summary, its priorities or its questions.
+          </li>
+          <li>A model can be wrong, can be steered by text in a source, and may answer differently each time.</li>
+          <li>AI mode makes one request for a brief, with a two minute limit, and costs whatever your provider charges.</li>
+          <li>
+            Nothing is saved by the page. Reload it and the sources, the brief and the key are gone,
+            unless you copied or downloaded the brief or saved your profile as a file.
+          </li>
+        </ul>
+      </section>
+
+      <footer>
+        <p>
+          Want account research like this wired into your CRM?
+          <a href="https://seankhenry.com/?intent=project#contact" rel="noopener">Talk to Sean Henry</a>.
+        </p>
+        <p>
+          <a href="https://github.com/shenrydev/account-research-brief" rel="noopener">Source on GitHub</a>
+          · MIT license · No cookies, no analytics
+        </p>
+      </footer>
+    </main>
+
+    <script src="extract.js"></script>
+    <script src="sample.js"></script>
+    <script src="verify.js"></script>
+    <script src="brief.js"></script>
+    <script src="profile.js"></script>
+    <script src="report.js"></script>
+    <script src="ai.js"></script>
+    <script src="net.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

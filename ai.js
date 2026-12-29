@@ -152,7 +152,7 @@
       .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, " ");
   }
 
-  // A model id the user typed, or null when it is not a plausible one.
+  // A model id the user typed, or null when it does not look like one.
   function cleanModel(value) {
     if (typeof value !== "string") return null;
     var text = value.trim();
