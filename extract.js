@@ -57,6 +57,9 @@
 
   var ABBREVIATIONS = ["mr", "mrs", "ms", "dr", "inc", "ltd", "co", "corp", "vs", "etc", "st", "no", "jr", "sr", "e.g", "i.e", "approx", "est"];
 
+  // How far back from a full stop the abbreviation test reads.
+  var LOOK_BACK = 48;
+
   function own(object, name) {
     return Object.prototype.hasOwnProperty.call(object, name);
   }
@@ -207,7 +210,12 @@
       var finder = /[.!?]+["')\]]*\s+(?=["'(\[]?[\p{Lu}\p{N}])/gu;
       var match;
       while ((match = finder.exec(line)) !== null) {
-        var before = line.slice(start, match.index);
+        // Only the last word matters, so only the end of the text is looked
+        // at. The slice is far longer than any abbreviation, so a longer run
+        // of letters can never be mistaken for one. Without the cap, a line
+        // of 20,000 characters where no sentence ends is read again from its
+        // start at every full stop.
+        var before = line.slice(Math.max(start, match.index - LOOK_BACK), match.index);
         var word = /([\p{L}.]+)$/u.exec(before);
         var last = word ? word[1].toLowerCase() : "";
         // "Inc. Acme" and "J. Smith" are not the end of a sentence.

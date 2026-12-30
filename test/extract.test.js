@@ -493,3 +493,32 @@ test("the same text always gives the same result", () => {
   const text = "Dana Whitlock, VP of Sales, said they raised $5 million in March 2026 and are hiring.";
   assert.deepEqual(one(text), one(text));
 });
+
+// ---- Speed on text written to be slow ----
+
+test("a long run of one-letter sentences is split in well under a second, not in time that grows with its square", () => {
+  // Each ". A" looks like an initial, so no sentence ends and the same line is looked back over again and again.
+  const timed = (text) => {
+    const started = process.hrtime.bigint();
+    const found = Extract.splitSentences(text);
+    return { ms: Number(process.hrtime.bigint() - started) / 1e6, found };
+  };
+  const cap = Extract.LIMITS.sourceChars;
+  for (const unit of [". A", ". a. B", "A. ", ". Inc"]) {
+    const run = timed(unit.repeat(Math.ceil(cap / unit.length)).slice(0, cap));
+    assert.ok(run.ms < 250, `${JSON.stringify(unit)} took ${Math.round(run.ms)} ms`);
+  }
+  // Ten times the text may take far less than a hundred times as long.
+  const small = timed(". A".repeat(2000)).ms;
+  const large = timed(". A".repeat(20000)).ms;
+  assert.ok(large < Math.max(250, small * 40), `${Math.round(small)} ms then ${Math.round(large)} ms`);
+});
+
+test("capping how far back the abbreviation test looks changes no result", () => {
+  const long = "x".repeat(300);
+  assert.deepEqual(Extract.splitSentences(long + " Inc. Acme grew. It hired."), [long + " Inc. Acme grew.", "It hired."]);
+  assert.deepEqual(Extract.splitSentences(long + "inc. Acme grew."), [long + "inc.", "Acme grew."]);
+  assert.deepEqual(Extract.splitSentences(long + ". Acme grew."), [long + ".", "Acme grew."]);
+  assert.deepEqual(Extract.splitSentences("Met J. Smith and " + long + " e.g. Acme today. Done."), ["Met J. Smith and " + long + " e.g. Acme today.", "Done."]);
+  assert.deepEqual(Extract.splitSentences("a.b.c.d.e.f.g.h.i.j.k.l.m.n.o.p.q.r.s.t.u.v.w.x.y.z. Acme grew."), ["a.b.c.d.e.f.g.h.i.j.k.l.m.n.o.p.q.r.s.t.u.v.w.x.y.z.", "Acme grew."]);
+});
