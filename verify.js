@@ -20,6 +20,7 @@
   // What is ignored when comparing: capitals, runs of space and line
   // breaks, and the difference between curly and straight quote marks and
   // between kinds of dash. Nothing else. A changed word is a changed quote.
+  // A quote must also start and end on a whole word: see within() below.
   function normalize(value) {
     return String(value === null || value === undefined ? "" : value)
       .replace(/[\u2018\u2019\u201a\u201b\u2032]/g, "'")
@@ -48,10 +49,58 @@
     });
   }
 
+  // A letter, a digit or an accent mark, in any script.
+  var WORD_CHAR = /[\p{L}\p{N}\p{M}]/u;
+  var DIGIT = /\p{N}/u;
+
+  // The whole character that ends just before `at`, or "" at the start.
+  function charBefore(text, at) {
+    if (at <= 0) return "";
+    var low = text.charCodeAt(at - 1);
+    if (low >= 0xdc00 && low <= 0xdfff && at >= 2) {
+      var high = text.charCodeAt(at - 2);
+      if (high >= 0xd800 && high <= 0xdbff) return text.slice(at - 2, at);
+    }
+    return text.charAt(at - 1);
+  }
+
+  // The whole character that starts at `at`, or "" at the end.
+  function charAt(text, at) {
+    if (at >= text.length) return "";
+    var high = text.charCodeAt(at);
+    if (high >= 0xd800 && high <= 0xdbff && at + 1 < text.length) return text.slice(at, at + 2);
+    return text.charAt(at);
+  }
+
+  // True when the piece of `text` from `at` to `end` stands on whole words:
+  // the character on each side of it is not a letter, a digit or an accent
+  // mark, or it is the edge of the text. It must not cut a number such as
+  // 1,200 or 12.5 in two either.
+  function standsAlone(text, at, end) {
+    if (WORD_CHAR.test(charBefore(text, at)) || WORD_CHAR.test(charAt(text, end))) return false;
+    var before = text.charAt(at - 1);
+    if ((before === "," || before === ".") && DIGIT.test(charAt(text, at)) && DIGIT.test(charBefore(text, at - 1))) return false;
+    var after = text.charAt(end);
+    if ((after === "," || after === ".") && DIGIT.test(charBefore(text, end)) && DIGIT.test(charAt(text, end + 1))) return false;
+    return true;
+  }
+
+  // True when `piece` is in `text` as whole words. Without this, "ever
+  // going public" would be found in "they are never going public", and the
+  // name "Ann" in "annual". Every place the piece appears is tried.
+  function within(text, piece) {
+    var at = text.indexOf(piece);
+    while (at !== -1) {
+      if (standsAlone(text, at, at + piece.length)) return true;
+      at = text.indexOf(piece, at + 1);
+    }
+    return false;
+  }
+
   // Looks for one quote. `prepared` comes from prepare(). `claimed` is the
   // position of the source the model named, or -1 for none.
   // Returns { found, source, moved, reason }:
-  //   found   true when the quote is a piece of a source
+  //   found   true when the quote is a piece of a source, on whole words
   //   source  the position of the source it was found in, or -1
   //   moved   true when it was found, but not in the source the model named
   //   reason  fixed text saying why it was not found, or ""
@@ -60,18 +109,19 @@
     if (text === "") return { found: false, source: -1, moved: false, reason: REASONS.empty };
     if (text.length < MIN_CHARS) return { found: false, source: -1, moved: false, reason: REASONS.short };
     var named = typeof claimed === "number" && Math.floor(claimed) === claimed && claimed >= 0 && claimed < prepared.length ? claimed : -1;
-    if (named !== -1 && prepared[named].text.indexOf(text) !== -1) return { found: true, source: named, moved: false, reason: "" };
+    if (named !== -1 && within(prepared[named].text, text)) return { found: true, source: named, moved: false, reason: "" };
     for (var i = 0; i < prepared.length; i++) {
-      if (prepared[i].text.indexOf(text) !== -1) return { found: true, source: i, moved: named !== -1, reason: "" };
+      if (within(prepared[i].text, text)) return { found: true, source: i, moved: named !== -1, reason: "" };
     }
     return { found: false, source: -1, moved: false, reason: REASONS.missing };
   }
 
-  // True when the words appear in any source. Used for a person's name.
+  // True when the words appear in any source, as whole words. Used for a
+  // person's name.
   function mentions(words, prepared) {
     var text = normalize(words);
     if (text.length < 2) return false;
-    for (var i = 0; i < prepared.length; i++) if (prepared[i].text.indexOf(text) !== -1) return true;
+    for (var i = 0; i < prepared.length; i++) if (within(prepared[i].text, text)) return true;
     return false;
   }
 

@@ -166,3 +166,85 @@ test("a very long quote and a very long source are handled without trouble", () 
   assert.equal(Verify.check("word ".repeat(2000), prepared, 0).found, true);
   assert.equal(Verify.check("word ".repeat(2000) + "other", prepared, 0).found, false);
 });
+
+// ---- Whole words only ----
+
+const whole = Verify.prepare([
+  { name: "Notes", text: "They are never going public. The board has not approved the plan.\nThe annual review is also due. We have 1,200 drivers and $12.5 million in revenue." },
+  { name: "Other", text: "Le caf\u00e9 ouvre. Stra\u00dfenbahn f\u00e4hrt. 2026\u5e74\u306e\u8a08\u753b\u3067\u3059. Naïve plan (draft) ends here" },
+]);
+const inWhole = (quote) => Verify.check(quote, whole, -1).found;
+
+test("a quote that starts in the middle of a word is not found, so a changed word cannot pass", () => {
+  assert.equal(inWhole("they are never going public"), true);
+  assert.equal(inWhole("ever going public"), false);
+  assert.equal(inWhole("e approved the plan"), false);
+  assert.equal(inWhole("has not approved the plan"), true);
+});
+
+test("a quote that ends in the middle of a word is not found", () => {
+  assert.equal(inWhole("never going pub"), false);
+  assert.equal(inWhole("The board has not approv"), false);
+  assert.equal(inWhole("never going public"), true);
+});
+
+test("a quote that starts or ends inside a number is not found", () => {
+  assert.equal(inWhole("We have 1,200 drivers"), true);
+  assert.equal(inWhole("We have 1,20"), false);
+  assert.equal(inWhole("200 drivers and"), false);
+  assert.equal(inWhole("drivers and $12"), false);
+  assert.equal(inWhole("5 million in revenue"), false);
+  assert.equal(inWhole("$12.5 million in revenue"), true);
+});
+
+test("a quote may start or end at the edge of a source, or beside punctuation", () => {
+  assert.equal(inWhole("They are never going public."), true);
+  assert.equal(inWhole("million in revenue."), true);
+  assert.equal(inWhole("million in revenue"), true);
+  assert.equal(inWhole("plan (draft) ends here"), true);
+  assert.equal(inWhole("Na\u00efve plan (draft"), true);
+});
+
+test("the whole word rule knows letters and digits in any script", () => {
+  assert.equal(inWhole("Le caf\u00e9 ouvre"), true);
+  assert.equal(inWhole("Le caf\u00e9 ouv"), false);
+  assert.equal(inWhole("a\u00dfenbahn f\u00e4hrt"), false);
+  assert.equal(inWhole("Stra\u00dfenbahn f\u00e4hrt"), true);
+  assert.equal(inWhole("026\u5e74\u306e\u8a08\u753b\u3067\u3059"), false);
+  const marks = Verify.prepare([{ name: "A", text: "The cafe\u0301 opens today. \ud835\udc00\ud835\udc01 testing here." }]);
+  assert.equal(Verify.check("The cafe opens", marks, 0).found, false);
+  assert.equal(Verify.check("The cafe", marks, 0).found, false);
+  assert.equal(Verify.check("\ud835\udc01 testing here", marks, 0).found, false);
+  assert.equal(Verify.check("testing here", marks, 0).found, true);
+});
+
+test("a quote that fails at its first place in a source is still found at a later, whole place", () => {
+  const prepared = Verify.prepare([{ name: "A", text: "Whenever going public came up they laughed. Is ever going public an option?" }]);
+  assert.equal(Verify.check("ever going public", prepared, 0).found, true);
+  const none = Verify.prepare([{ name: "A", text: "Whenever going public came up. Whenever going public again." }]);
+  assert.equal(Verify.check("ever going public", none, 0).found, false);
+});
+
+test("a name is found only as whole words, never as a piece of another word", () => {
+  assert.equal(Verify.mentions("Ann", whole), false);
+  assert.equal(Verify.mentions("Al", whole), false);
+  assert.equal(Verify.mentions("ve", whole), false);
+  assert.equal(Verify.mentions("board", whole), true);
+  const people = Verify.prepare([{ name: "A", text: "Ann Lee and Al met Joanne Leeson. Dr. O'Neil-Smith (CFO) joined." }]);
+  assert.equal(Verify.mentions("Ann", people), true);
+  assert.equal(Verify.mentions("Al", people), true);
+  assert.equal(Verify.mentions("Ann Lee", people), true);
+  assert.equal(Verify.mentions("Anne Lees", people), false);
+  assert.equal(Verify.mentions("Anne Lee", people), false);
+  assert.equal(Verify.mentions("Joanne Lee", people), false);
+  assert.equal(Verify.mentions("O'Neil-Smith", people), true);
+  assert.equal(Verify.mentions("Neil", people), true);
+  assert.equal(Verify.mentions("Nei", people), false);
+});
+
+test("the whole word check stays quick when a quote matches at many places that are not whole", () => {
+  const prepared = Verify.prepare([{ name: "A", text: "xab".repeat(7000) }]);
+  const started = Date.now();
+  assert.equal(Verify.check("abxabxabxab", prepared, 0).found, false);
+  assert.ok(Date.now() - started < 2000);
+});
