@@ -1,6 +1,6 @@
 {
   "name": "account-research-brief",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Paste what you already have about one account and get a one-page brief with fixed sections, every signal quoted from your own text. Runs entirely in the browser.",
   "license": "MIT",

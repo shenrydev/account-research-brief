@@ -680,6 +680,31 @@ test("the page and the docs say a quote must stand on whole words and that a per
   assert.match(read("brief.js"), /The role is the model's wording and is not checked/);
 });
 
+test("the page and the docs say what a brief file holds, and the README gives the figures the tests check", () => {
+  const flat = html.replace(/\s+/g, " ");
+  assert.match(flat, /A brief file holds what the brief shows: the account name, the day, and each item with its quote and source name\. It never holds your full pasted sources, your offer or a key\. The file is read here in the page, is not uploaded and is not saved in the browser\./);
+  assert.match(flat, /An item counts as unchanged only when its group, its words and its quote are the same\./);
+  const Compare = require("../compare.js");
+  assert.equal(Compare.MAX_BYTES, 128 * 1024);
+  assert.match(flat, /A brief file may be up to 128 KB\./);
+  assert.match(Compare.TOO_BIG, /over 128 KB/);
+  const readme = read("README.md");
+  assert.match(readme, /a brief file of up to 128 KB/);
+  assert.match(readme, /the brief file is 7,241 bytes and holds 37 items/);
+  assert.match(readme, /the page shows 6 new, 5 gone and 32 unchanged/);
+  assert.match(readme, /\| Signals, numbers and dates \| 6 \| 4 \| 24 \|/);
+  assert.match(readme, /It never holds your full pasted sources, your offer, the notes or a key\./);
+  const security = read("SECURITY.md");
+  assert.match(security, /"Download brief file"/);
+  assert.match(security, /A hostile brief file/);
+  assert.match(security, /It is twelve small files/);
+  scripts.concat(["index.html"]).forEach((name) => assert.ok(security.includes("`" + name + "`"), name));
+});
+
+test("the version is 0.2.0", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "0.2.0");
+});
+
 test("the page says what a profile file holds", () => {
   const flat = html.replace(/\s+/g, " ");
   assert.match(flat, /A profile file holds your offer and your signal words only\. It never holds the account name, your pasted sources, a brief or a key\. Nothing on this page is saved in the browser\./);
@@ -736,14 +761,17 @@ test("the README lists every other tool in the series, each with its page and it
       ["https://seankhenry.com/tools/awesome-gtm-engineering", "https://github.com/shenrydev/awesome-gtm-engineering"],
       ["https://seankhenry.com/tools/agent-guardrail-starter", "https://github.com/shenrydev/agent-guardrail-starter"],
       ["https://seankhenry.com/tools/gtm-systems-scorecard", "https://github.com/shenrydev/GTM-Systems-Scorecard"],
+      ["https://seankhenry.com/tools/icp-account-scorer", "https://github.com/shenrydev/ICP-account-scorer"],
       ["https://seankhenry.com/tools/reverse-funnel-calculator", "https://github.com/shenrydev/reverse-funnel-calculator"],
       ["https://seankhenry.com/tools/pipeline-coverage-calculator", "https://github.com/shenrydev/pipeline-coverage-calculator"],
-      ["https://seankhenry.com/tools/icp-account-scorer", "https://github.com/shenrydev/ICP-account-scorer"],
+      ["https://seankhenry.com/tools/call-transcript-to-crm-notes", "https://github.com/shenrydev/call-transcript-to-crm-notes"],
+      ["https://seankhenry.com/tools/sales-capacity-planner", "https://github.com/shenrydev/sales-capacity-planner"],
+      ["https://seankhenry.com/tools/cac-payback-ltv-calculator", "https://github.com/shenrydev/cac-payback-ltv-calculator"],
     ]
   );
   assert.doesNotMatch(section, /account-research-brief/i);
   assert.match(section, /This is one of a series of open source GTM tools\./);
-  assert.doesNotMatch(section, /one of (\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen)\b/i);
+  assert.doesNotMatch(section, /one of (\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/i);
 });
 
 test("the README and the page point at this tool's own demo, site page and source", () => {

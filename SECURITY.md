@@ -21,6 +21,8 @@ Nothing leaves your browser.
 - "Copy as Markdown" puts text on your clipboard when you press it, or shows it in a read-only box when the clipboard is not available. The page never reads your clipboard.
 - "Save profile as a file" downloads a JSON file with one fixed name. It holds your offer and your signal words only. It never holds the account name, your pasted sources, a brief or a key. The code that writes it is given those named parts and nothing else.
 - "Load a profile file" reads a file you pick, here in the page. It is not uploaded. The text must be the exact shape this tool writes, or the whole file is refused and nothing changes.
+- "Download brief file" downloads a JSON file with one fixed name. It holds what the brief on the page shows: the account name, the day, whether it is a rules-only or an AI brief, and each item with its quote and source name. It never holds your full pasted sources, your offer, the notes or a key. The code that writes it is given the brief that is shown and copies only those named parts.
+- "Load an earlier brief file" reads a file you pick, here in the page, to compare with the brief shown now. It is not uploaded and not saved in the browser. The earlier brief is held in the page's memory until you remove the comparison, clear everything or reload. The text must be the exact shape this tool writes, or the whole file is refused and nothing changes.
 
 ## What the AI brief does with your data
 
@@ -56,11 +58,12 @@ The provider receives the sources you chose to send, the account name and your o
 ## How to check this yourself
 
 1. Open the page, then open your browser's developer tools and select the Network tab.
-2. Load the example, edit a source, edit the signal words, copy the brief, download it, and save and load a profile file. No requests appear.
+2. Load the example, edit a source, edit the signal words, copy the brief, download it, save and load a profile file, and download and load a brief file. No requests appear.
 3. In the AI section, preview a request. Still no requests. Press Send, and the only request is to the one provider host you picked.
 4. In the Console tab, run `fetch("https://example.com")`. The browser refuses it and names the policy.
-5. Read the source. It is eleven small files: `index.html`, `guard.js`, `extract.js`, `sample.js`, `verify.js`, `brief.js`, `profile.js`, `report.js`, `ai.js`, `net.js`, `app.js`. Search them for `fetch`: in code, it is in `net.js` alone.
+5. Read the source. It is twelve small files: `index.html`, `guard.js`, `extract.js`, `sample.js`, `verify.js`, `brief.js`, `profile.js`, `report.js`, `compare.js`, `ai.js`, `net.js`, `app.js`. Search them for `fetch`: in code, it is in `net.js` alone.
 6. Save a profile as a file and open it in a text editor. It holds your offer and your signal words and nothing else.
+7. Download a brief file and open it in a text editor. It holds the items the brief shows and nothing else.
 
 You can also download the repo, turn off your internet connection, and open `index.html`. The rules-only brief works the same.
 
@@ -75,23 +78,26 @@ You can also download the repo, turn off your internet connection, and open `ind
 | Pasted text that tries to instruct the model (prompt injection) | The sources are sent as JSON inside one marked block, with `<` and `>` escaped so the text cannot close the block, and the instruction tells the model to treat it as data and to ignore instructions inside it. This lowers the risk and does not remove it, so the reply is held to a fixed shape, every quote is checked by the page, and the brief is labelled as a draft to check. |
 | A model that makes up a quote, a person or a source | The page checks every quote and every name against the sources that were sent. One that is not found is flagged and shown apart, never among the checked signals. |
 | A model reply that holds script, markup or a link | The reply must be JSON in the fixed shape, or it is not used. Text is cut at a fixed length, stripped of control characters, placed on the page as plain text and escaped in the Markdown. |
-| The key leaking through storage, a link, a download, the page or a log | It lives in one variable. Tests pin every line that uses it, check that no file uses storage, cookies or the console, and run the page to check the key is in no element, download, copied text or profile file. |
+| The key leaking through storage, a link, a download, the page or a log | It lives in one variable. Tests pin every line that uses it, check that no file uses storage, cookies or the console, and run the page to check the key is in no element, download, copied text, profile file or brief file. |
 | The key leaking through an error message | `net.js` drops the text of every error and never reads a header back. `ai.js` answers with fixed messages and never repeats a provider's error text. |
 | The key being used to inject a header | A key must be one line of 8 to 400 printable characters with no spaces, or no request is built. |
 | Pasted text leaking through a link | There is no share link, and no script reads or writes the page's address. A test fails if one does. |
 | A hostile profile file: markup, script, odd names such as `__proto__`, extra parts, wrong types or a huge file | One function reads it. A file over 64 KB is refused before it is read. The JSON must have exactly the names this tool writes at every level, and every value must pass the same checks as text typed into the page. Anything else is refused whole with a fixed message that repeats nothing from the file, and the page stays as it was. |
+| A hostile brief file: markup, script, odd names such as `__proto__`, extra parts such as a key or pasted sources, wrong types, hidden characters or a huge file | One function reads it. A file over 128 KB is refused before it is read. The JSON must have exactly the names this tool writes at every level, the six sections in order, lists inside fixed caps, and every text already clean and inside its length cap. Anything else is refused whole with a fixed message that repeats nothing from the file, and the page stays as it was. Text from a file that passes is placed on the page as plain text, like any other. |
+| A key, the offer or unshown pasted text ending up in a brief file | The file is built from the brief that is shown by a function that copies only the named parts of each item. Tests check the saved file for the key, the offer and lines of the sources the brief does not show. |
+| An earlier brief being kept after you are done | It is held in one variable in the page's memory. "Remove the comparison", "Clear everything" and a reload each drop it. Nothing is written to storage. |
 | Pasted text or a key ending up in a profile file | The file is built by a function that is given the offer and the signal words alone. Tests check the saved file for the account, the sources and the key. |
 | A signal word chosen to break the search, such as a pattern that never finishes | Signal words are escaped before they are used in a search, so each is matched as plain text. Their number and length are capped. |
 | Script injection into the page from pasted text, a file or a model | The page never builds HTML from text. Trusted Types is enforced, so browsers that support it refuse to let any script do so. |
 | Running text as code | The policy blocks `eval` and similar. Inline scripts and inline styles are blocked too. |
 | Markdown, markup or a link inside pasted text or a reply, copied in the brief | Every value goes through one escape function. Line breaks become spaces, so a value cannot start a heading, and a bare address is not turned into a link. |
-| Very large input or a very large reply that freezes the page | A source is read up to 20,000 characters, and there are at most 6. A reply is cut at a fixed size before it is read. |
+| Very large input or a very large reply that freezes the page | A source is read up to 20,000 characters, and there are at most 6. A reply is cut at a fixed size before it is read. The sentence splitter looks back a fixed, short distance at each full stop, so a long line written to make it slow does not, and a test times it. |
 | Another site embedding the tool to trick you (clickjacking) | The page stays hidden unless it is the top-level page. |
-| A download with a misleading name | Each of the two downloads, the brief and the profile file, has its own fixed file name. No typed text is used in either. |
+| A download with a misleading name | Each of the three downloads, the brief, the profile file and the brief file, has its own fixed file name. No typed text is used in any of them. |
 | A compromised dependency | There are none. |
 | Tracking or data left behind | No cookies, no storage, no analytics, and nothing written to the address. |
 
-Tests in `test/security.test.js`, `test/page.test.js`, `test/verify.test.js`, `test/brief.test.js`, `test/profile.test.js`, `test/ai.test.js` and `test/net.test.js` check these on every change, so a later edit cannot quietly remove one. No test calls a real provider or uses a real key: the sender is tested with a stand-in for the browser's request function.
+Tests in `test/security.test.js`, `test/page.test.js`, `test/verify.test.js`, `test/brief.test.js`, `test/profile.test.js`, `test/compare.test.js`, `test/ai.test.js` and `test/net.test.js` check these on every change, so a later edit cannot quietly remove one. No test calls a real provider or uses a real key: the sender is tested with a stand-in for the browser's request function.
 
 ## Limits you should know
 
@@ -106,6 +112,7 @@ Tests in `test/security.test.js`, `test/page.test.js`, `test/verify.test.js`, `t
 - The request formats for the two providers are tested against stand-in replies, not against the live services.
 - The frame protection relies on script, because GitHub Pages cannot send the response header that does this job natively. It fails closed: if scripts are disabled, the page stays hidden.
 - A downloaded brief is an ordinary file on your device. It holds quotes from your pasted text. Whoever you send it to can read them.
+- A brief file is an ordinary file on your device. It holds the account name and the quotes the brief shows. Whoever you send it to can read them. It is not signed, so the page cannot tell a file it saved from one written by hand in the same shape. A file from someone else can only add text to the comparison, shown as plain text.
 - A profile file is an ordinary file on your device. It holds your offer text and your signal words. Whoever you send it to can read it.
 - Text on your clipboard can be read by whatever you paste it into.
 

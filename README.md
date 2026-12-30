@@ -16,7 +16,7 @@ More about the tool: https://seankhenry.com/tools/account-research-brief
 
 ## Screenshot
 
-[![An AI brief for the built-in made-up company, built from a stand-in reply: two signals with quotes found in the pasted sources, and a red box headed "Not found in your sources" holding one signal with a made-up quote and one person who is in no source](screenshot.png)](https://shenrydev.github.io/account-research-brief/)
+[![An AI brief for the built-in made-up company, built from a stand-in reply: two signals with quotes found in the pasted sources, a red box headed "Not found in your sources" holding one signal with a made-up quote and one person who is in no source, and below the brief the part headed "Compare with an earlier brief" with its "Download brief file" button](screenshot.png)](https://shenrydev.github.io/account-research-brief/)
 
 The built-in example, a made-up company, at 1280 pixels wide. The AI brief shown was built from a stand-in reply written for this picture, with one made-up quote and one made-up person in it on purpose. No provider was called.
 
@@ -24,7 +24,7 @@ The built-in example, a made-up company, at 1280 pixels wide. The AI brief shown
 
 - **Takes pasted text, in labelled boxes:** your notes, a CRM row, text copied from the company's own site, a press release. Each box has a source name, so every line of the brief says where it came from.
 - **Six fixed sections:** what the company does, signals found in the pasted text, likely priorities, people and roles mentioned, open questions to ask on a first call, and what is not in the sources.
-- **Signals with a quote and a source:** a signal is a sentence from your text, quoted as it stands, with the name of the source it came from.
+- **Signals with a quote and a source:** a signal is a sentence from your text, quoted as it stands, with the name of the source it came from. A sentence that already starts or ends with a quote mark is shown with one mark there, not two.
 - **Signal words you can edit:** the rules look for words in named groups, such as Hiring or Funding. The starting list is an example to edit, not a standard.
 - **People, numbers and dates by pattern:** a name next to a job title, money, percentages, counts with a unit, and dates.
 - **Gaps, stated:** the last section lists what the rules looked for and did not find.
@@ -32,6 +32,7 @@ The built-in example, a made-up company, at 1280 pixels wide. The AI brief shown
 - **A profile file:** your offer and your signal words can be saved as a small JSON file and loaded again. Nothing is saved in the browser.
 - **Copy as Markdown, download a .md file, or print:** the print layout drops the controls and aims for one page where the content allows.
 - **An optional AI brief with checked quotes:** a model must give a word-for-word quote for every signal and every person. The page looks for each quote in the sources you sent. One that is not there is marked "Not found in your sources" and shown apart.
+- **Compare with an earlier brief:** download a small brief file today, load it next time you research the account, and the page lists what is new, what is gone and what is unchanged in each section.
 - **No share link:** your pasted text may be confidential, so it is never put in an address.
 
 ## Use it
@@ -42,7 +43,8 @@ Open the [live demo](https://shenrydev.github.io/account-research-brief/), or do
 2. Optionally fill in what you sell and who you sell to, and edit the signal words.
 3. Read the brief. It updates as you type.
 4. Copy it as Markdown, download it, or print it.
-5. Optionally, in the AI section: pick a provider, paste your key, tick the sources to send, press "Preview what will be sent", read the request, then press Send.
+5. To see what changed later, press "Download brief file" now. Next time, build the brief again and load that file under "Compare with an earlier brief".
+6. Optionally, in the AI section: pick a provider, paste your key, tick the sources to send, press "Preview what will be sent", read the request, then press Send.
 
 ## How the rules-only brief is worked out
 
@@ -97,6 +99,36 @@ The rules-only brief for it shows:
 
 A test checks these figures against the example, so this table cannot drift from the code.
 
+## Compare with an earlier brief
+
+Research on an account goes stale. This part shows what moved since last time, without storing anything.
+
+1. With a brief on the page, press "Download brief file". It saves `account-research-brief-saved.json`.
+2. Later, paste the account's text again, then pick that file under "Load an earlier brief file".
+3. The page lists each section with three groups: **New** (in the brief shown now, not in the earlier one), **Gone** (in the earlier one, not in this one) and **Unchanged**. The lists follow the text as you type.
+4. "Remove the comparison" takes it off the page.
+
+How items are matched:
+
+- An item counts as unchanged only when its group, its words and its quote are the same. Capitals are ignored. One changed word makes an item new and its older wording gone.
+- The source name is not compared, so renaming a source box does not make every line look new.
+- Each number and each date is compared as an item of its own.
+- In an AI brief, what was shown apart under "Not found in your sources" is compared too, under that heading.
+- A model rarely words a point the same way twice, so two AI briefs show more as new and gone than really changed. The comparison says most about rules-only briefs.
+
+What a brief file holds: the account name, the day it was saved, whether it was a rules-only or an AI brief, and the items each section shows, with their quotes and source names. It never holds your full pasted sources, your offer, the notes or a key. It is version 1 of a small JSON format, and a file that is not exactly that shape is refused whole.
+
+For the built-in example, the brief file is 7,241 bytes and holds 37 items. Change three things in the example (move the dispatch deadline from Q3 2026 to Q4 2026, replace the hiring sentence with "We are hiring 40 drivers this summer.", and add "They signed a contract renewal with their current vendor in June 2026." to the rep notes), load the file saved before, and the page shows 6 new, 5 gone and 32 unchanged:
+
+| Section | New | Gone | Unchanged |
+|---|---|---|---|
+| What the company does | 0 | 0 | 4 |
+| Signals, numbers and dates | 6 | 4 | 24 |
+| People and roles | 0 | 0 | 3 |
+| What is not in the sources | 0 | 1 | 1 |
+
+The one gap that is gone is "No sentence with a "Contract" word", because there is one now. Tests check these figures too.
+
 ## The AI brief
 
 This part is optional and off until you press Send.
@@ -129,6 +161,7 @@ A checked quote proves the words are in your sources. It does not prove the mode
 - The page never fetches an address that appears in your pasted text. A web address in your text is only ever text.
 - There is no share link. Nothing you paste is ever put in the page's address.
 - A profile file holds your offer and your signal words only. It never holds the account name, your pasted sources, a brief or a key.
+- A brief file holds what the brief shows and nothing else. It never holds your full pasted sources, your offer or a key. Loading one reads it in the page. It is not uploaded and not saved in the browser.
 - Reload the page and everything is gone.
 
 ## Limits
@@ -136,7 +169,8 @@ A checked quote proves the words are in your sources. It does not prove the mode
 - Up to 6 sources of 20,000 characters each. Longer text is cut at that length and the page says so.
 - An account name of up to 80 characters, a source name of up to 60, and 600 characters for each offer box.
 - Up to 12 groups of signal words, with up to 24 words in a group.
-- A profile file of up to 64 KB.
+- A profile file of up to 64 KB, and a brief file of up to 128 KB.
+- The comparison matches items by their exact words. It cannot tell that two differently worded lines mean the same thing.
 - It knows nothing that is not in your pasted text.
 - English wording only. Names in other scripts, and dates written as 03/04/2026, are not found.
 - A model can be wrong, can be steered by text in a source, and may answer differently each time.
@@ -155,7 +189,7 @@ Needs Node 20 or newer. No install step.
 node --test
 ```
 
-There are 699 tests. They run on Linux and Windows on every push. No test calls a real provider or uses a real key.
+There are 842 tests. They run on Linux and Windows on every push. No test calls a real provider or uses a real key.
 
 ## Files
 
@@ -168,6 +202,7 @@ There are 699 tests. They run on Linux and Windows on every push. No test calls 
 | `brief.js` | Puts the six sections together, for the rules-only brief and for the AI brief |
 | `report.js` | Builds the Markdown and escapes every value |
 | `profile.js` | Writes the offer and signal words as the text of a JSON file and reads one back, refusing anything malformed |
+| `compare.js` | Writes a brief as the text of a JSON brief file, reads one back, refusing anything malformed, and says what changed between two briefs |
 | `ai.js` | Builds the prompt and the request for each provider, and checks every reply. Makes no request |
 | `net.js` | The only file that makes a request. Two fixed addresses, a time limit and Stop |
 | `app.js` | Connects the page to all of the above |
@@ -179,6 +214,7 @@ There are 699 tests. They run on Linux and Windows on every push. No test calls 
 | `test/brief.test.js` | Tests for the six sections, with made-up quotes and hostile replies |
 | `test/report.test.js` | Tests for the Markdown, with hostile input |
 | `test/profile.test.js` | Tests for the profile file, with hostile input |
+| `test/compare.test.js` | Tests for the brief file and the comparison, with hostile files |
 | `test/ai.test.js` | Tests for the prompt, the request for both providers, and replies that are hostile or malformed |
 | `test/net.test.js` | Tests for the sender, with a stand-in for the browser's request function |
 | `test/page.test.js` | A run of the page's own scripts against a stand-in page, with hostile pasted text and model replies |
@@ -200,9 +236,12 @@ This is one of a series of open source GTM tools. Each one is free, has no signu
 | [Awesome GTM Engineering](https://seankhenry.com/tools/awesome-gtm-engineering) | A curated list of open source GTM tools, with the license on every entry. | [Source](https://github.com/shenrydev/awesome-gtm-engineering) |
 | [Agent Guardrail Starter](https://seankhenry.com/tools/agent-guardrail-starter) | A plan, limits, approval, a receipt and an undo between an automated agent and changes to your CRM records. | [Source](https://github.com/shenrydev/agent-guardrail-starter) |
 | [GTM Systems Scorecard](https://seankhenry.com/tools/gtm-systems-scorecard) | Grades your go-to-market systems across six areas and ranks your own gaps. Runs in the browser. | [Source](https://github.com/shenrydev/GTM-Systems-Scorecard) |
+| [ICP Account Scorer](https://seankhenry.com/tools/icp-account-scorer) | Scores every account in a CSV against your ideal customer profile, with a tier and the reasons. Runs in the browser. | [Source](https://github.com/shenrydev/ICP-account-scorer) |
 | [Reverse Funnel Calculator](https://seankhenry.com/tools/reverse-funnel-calculator) | Works back from a revenue target to the deals, meetings and leads it takes, and the date each must exist by. Runs in the browser. | [Source](https://github.com/shenrydev/reverse-funnel-calculator) |
 | [Pipeline Coverage Calculator](https://seankhenry.com/tools/pipeline-coverage-calculator) | Whether you have enough pipeline to hit the number, and how much more you need if you do not. Runs in the browser. | [Source](https://github.com/shenrydev/pipeline-coverage-calculator) |
-| [ICP Account Scorer](https://seankhenry.com/tools/icp-account-scorer) | Scores every account in a CSV against your ideal customer profile, with a tier and the reasons. Runs in the browser. | [Source](https://github.com/shenrydev/ICP-account-scorer) |
+| [Call Transcript to CRM Notes](https://seankhenry.com/tools/call-transcript-to-crm-notes) | Turns one pasted sales call transcript into CRM-ready notes with fixed sections, every next step quoted from the transcript. Runs in the browser. | [Source](https://github.com/shenrydev/call-transcript-to-crm-notes) |
+| [Sales Capacity Planner](https://seankhenry.com/tools/sales-capacity-planner) | How many reps you need, hired by when, to hit the number, from your own quota, ramp, attrition and hiring plan. Runs in the browser. | [Source](https://github.com/shenrydev/sales-capacity-planner) |
+| [CAC Payback and LTV Calculator](https://seankhenry.com/tools/cac-payback-ltv-calculator) | Works out customer acquisition cost, payback period and lifetime value from your own numbers, and shows which definition each one uses. Runs in the browser. | [Source](https://github.com/shenrydev/cac-payback-ltv-calculator) |
 
 ## Contributing
 

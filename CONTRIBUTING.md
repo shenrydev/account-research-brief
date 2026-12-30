@@ -14,6 +14,7 @@ Thanks for wanting to help. Small, focused changes are the easiest to review.
 - The text sent to a model, the request bodies and the check on every reply are in `ai.js`. It makes no request itself.
 - `net.js` is the only file allowed to make a request, and only to the two fixed provider addresses. A test fails if any other file does.
 - The Markdown output is in `report.js`, and the profile file is written and read in `profile.js`.
+- The brief file and the comparison with an earlier brief are in `compare.js`. A file is read whole or refused whole. Do not loosen that check.
 - The example account is in `sample.js`. It is made up.
 
 ## Rules for a change

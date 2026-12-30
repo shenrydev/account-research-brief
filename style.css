@@ -573,8 +573,6 @@ legend {
 /* What changed since an earlier brief. */
 .compare {
   margin-top: 1.75rem;
-  padding-top: 0.25rem;
-  border-top: 1px solid var(--border);
 }
 
 .compare-section {
