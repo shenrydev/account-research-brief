@@ -302,8 +302,23 @@ test("every signal on the page carries its group, a quote from the pasted text a
   assert.equal(page.items("section-signals")[0], 'Hiring"We are hiring 25 drivers and two dispatch planners this spring."Company site, About page');
   const all = Sample.SOURCES.map((source) => source.text).join("\n");
   page.get("brief-sections").all().filter((node) => node.className === "quote-text").forEach((node) => {
-    assert.ok(all.includes(node.text.slice(1, -1)), node.text);
+    // The marks at the ends may be the page's or the sentence's own.
+    assert.ok(all.includes(node.text.replace(/^"/, "").replace(/"$/, "")), node.text);
   });
+});
+
+test("a sentence that starts or ends with its own quote mark is shown with one mark, not two", () => {
+  const page = withExample();
+  const texts = page.get("brief-sections").all().filter((node) => node.className === "quote-text").map((node) => node.text);
+  assert.ok(texts.length > 10);
+  texts.forEach((text) => assert.doesNotMatch(text, /""/, text));
+  assert.ok(texts.includes('"We expect to add 60 trucks over the next 18 months," said Odalys Fenwright, Chief Operating Officer."'));
+  const typed = openPage();
+  typed.type("source-text-1", 'The COO said "we are hiring."');
+  assert.deepEqual(typed.items("section-signals"), ['Hiring"The COO said "we are hiring."Notes']);
+  assert.doesNotMatch(typed.copied.join(""), /""/);
+  typed.click("copy-md");
+  assert.ok(typed.copied[0].includes('"The COO said "we are hiring." (Notes)'));
 });
 
 test("the two judgement sections say they need a model or a person, and hold no list", () => {

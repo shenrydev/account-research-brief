@@ -227,7 +227,7 @@
     }
     if (item.quote) {
       var quote = make("p", "quote");
-      quote.appendChild(make("span", "quote-text", '"' + item.quote + '"'));
+      quote.appendChild(make("span", "quote-text", Report.inQuotes(item.quote)));
       if (item.source) quote.appendChild(make("span", "quote-source", item.source));
       node.appendChild(quote);
     }

@@ -218,3 +218,37 @@ test("hostile text from a model is escaped in the Markdown, found or not", () =>
   assert.equal(out.match(/^## /gm).length, 6);
   assert.ok(out.includes("- \\=HYPERLINK"));
 });
+
+// ---- One pair of quote marks ----
+
+test("a quote gets one quote mark at each end, and a mark the text already has is not doubled", () => {
+  const q = Report.inQuotes;
+  assert.equal(q("They are hiring."), '"They are hiring."');
+  assert.equal(q('"We are growing," said the founder.'), '"We are growing," said the founder."');
+  assert.equal(q('The founder said "we are growing."'), '"The founder said "we are growing."');
+  assert.equal(q('"We are growing."'), '"We are growing."');
+  assert.equal(q("\u201cWe are growing.\u201d"), "\u201cWe are growing.\u201d");
+  assert.equal(q("\u201eWir wachsen.\u201c"), "\u201eWir wachsen.\u201c");
+  // A single mark such as an apostrophe is not a quote mark for this.
+  assert.equal(q("'Tis the season"), "\"'Tis the season\"");
+  assert.equal(q('"'), '"');
+  assert.equal(q(""), "");
+});
+
+test("the Markdown shows one quote mark, not two, when a sentence starts or ends with its own", () => {
+  const text = rules("", [{ name: "Press", text: '"We are hiring 60 drivers," said Dana Whitlock, VP of Sales.\nThe COO said "we raised money."' }]);
+  assert.ok(text.includes('- "We are hiring 60 drivers," said Dana Whitlock, VP of Sales." (Press)'), text);
+  assert.ok(text.includes('- "The COO said "we raised money." (Press)'), text);
+  assert.doesNotMatch(text, /""/);
+  assert.doesNotMatch(example, /""/);
+});
+
+test("the text of a quote is left as it stands: only the marks added around it change", () => {
+  const quote = '"We are hiring 60 drivers," said Dana Whitlock, VP of Sales.';
+  const brief = Brief.fromRules({ account: "", offer: {} }, Extract.extract([{ name: "Press", text: quote }]));
+  const kept = brief.sections.find((part) => part.id === "signals").items[0].quote;
+  assert.equal(kept, quote);
+  assert.equal(Verify.check(kept, Verify.prepare([{ name: "Press", text: quote }]), 0).found, true);
+  Report.buildMarkdown(brief);
+  assert.equal(brief.sections.find((part) => part.id === "signals").items[0].quote, quote);
+});

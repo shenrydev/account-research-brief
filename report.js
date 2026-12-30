@@ -41,12 +41,27 @@
 
   var esc = escapeMarkdown;
 
+  // Double quote marks, straight and curly.
+  var QUOTE_MARKS = '"\u201c\u201d\u201e\u201f';
+
+  // Puts a quote in quote marks for showing. A sentence that already starts
+  // or ends with a quote mark of its own keeps that one and is given no
+  // second one there. The words of the quote are never changed, so this is
+  // for the page and the Markdown only, never for the quote check.
+  function inQuotes(text) {
+    var value = String(text === undefined || text === null ? "" : text);
+    if (value === "") return "";
+    var open = QUOTE_MARKS.indexOf(value.charAt(0)) === -1 ? '"' : "";
+    var close = QUOTE_MARKS.indexOf(value.charAt(value.length - 1)) === -1 ? '"' : "";
+    return open + value + close;
+  }
+
   function itemLines(item) {
     var head = "";
     if (item.label) head += "**" + esc(item.label, 60) + ":** ";
     if (item.text) head += esc(item.text, 400);
     var lines = [];
-    var quote = item.quote ? '"' + esc(item.quote, 400) + '"' : "";
+    var quote = item.quote ? inQuotes(esc(item.quote, 400)) : "";
     var source = item.source ? " (" + esc(item.source, 80) + ")" : "";
     if (head !== "" && quote !== "") {
       lines.push("- " + head);
@@ -111,7 +126,7 @@
     return lines.join("\n");
   }
 
-  var api = { TITLE: TITLE, FILE_NAME: FILE_NAME, FOOTER: FOOTER, EMPTY: EMPTY, escapeMarkdown: escapeMarkdown, buildMarkdown: buildMarkdown };
+  var api = { TITLE: TITLE, FILE_NAME: FILE_NAME, FOOTER: FOOTER, EMPTY: EMPTY, escapeMarkdown: escapeMarkdown, inQuotes: inQuotes, buildMarkdown: buildMarkdown };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.AccountBriefReport = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
