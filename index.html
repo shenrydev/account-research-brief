@@ -140,6 +140,35 @@
             There is no link to share a brief. Your pasted text may be confidential, so it is never
             put in an address. To hand a brief to someone, copy it, download it or print it.
           </p>
+          <div id="compare" class="compare">
+            <h3 id="compare-title" class="no-print">Compare with an earlier brief</h3>
+            <p class="body no-print">
+              Download a brief file today. When you research this account again, load that file
+              here and the page lists what is new, what is gone and what is unchanged in each section.
+            </p>
+            <div class="actions no-print">
+              <button type="button" id="save-brief" class="button">Download brief file</button>
+              <span id="brief-file-status" class="help" role="status"></span>
+            </div>
+            <div class="field file-field no-print">
+              <label for="compare-file">Load an earlier brief file</label>
+              <input id="compare-file" type="file" accept=".json,application/json" aria-describedby="compare-help" />
+              <p class="help" id="compare-help">
+                A brief file holds what the brief shows: the account name, the day, and each item
+                with its quote and source name. It never holds your full pasted sources, your offer
+                or a key. The file is read here in the page, is not uploaded and is not saved in the browser.
+              </p>
+            </div>
+            <p id="compare-error" class="error no-print" role="alert" hidden></p>
+            <div id="compare-result" hidden>
+              <p id="compare-summary" class="mode-note" role="status"></p>
+              <p id="compare-note" class="help"></p>
+              <div id="compare-sections"></div>
+              <div class="actions no-print">
+                <button type="button" id="compare-clear" class="button">Remove the comparison</button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -283,6 +312,12 @@
           <li>A model can be wrong, can be steered by text in a source, and may answer differently each time.</li>
           <li>AI mode makes one request for a brief, with a two minute limit, and costs whatever your provider charges.</li>
           <li>
+            The comparison with an earlier brief matches items by their exact words. An item counts
+            as unchanged only when its group, its words and its quote are the same. Two AI briefs
+            rarely word a point the same way, so it says most about rules-only briefs. A brief file
+            may be up to 128 KB.
+          </li>
+          <li>
             Nothing is saved by the page. Reload it and the sources, the brief and the key are gone,
             unless you copied or downloaded the brief or saved your profile as a file.
           </li>
@@ -307,6 +342,7 @@
     <script src="brief.js"></script>
     <script src="profile.js"></script>
     <script src="report.js"></script>
+    <script src="compare.js"></script>
     <script src="ai.js"></script>
     <script src="net.js"></script>
     <script src="app.js"></script>

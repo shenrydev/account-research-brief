@@ -570,6 +570,39 @@ legend {
 
 /* The printed brief: the six sections on white, without the controls,
    sized to fit one page when the brief is a usual length. */
+/* What changed since an earlier brief. */
+.compare {
+  margin-top: 1.75rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.compare-section {
+  margin-top: 1rem;
+}
+
+.compare-section h4 {
+  margin: 0 0 0.35rem;
+}
+
+.compare-label {
+  margin: 0.6rem 0 0.3rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.compare-new {
+  color: var(--live);
+}
+
+.compare-gone {
+  color: var(--danger);
+}
+
+.compare-same {
+  color: var(--muted);
+}
+
 @media print {
   :root {
     --bg: #ffffff;

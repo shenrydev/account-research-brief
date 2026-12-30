@@ -12,11 +12,13 @@
   var Brief = window.AccountBriefBrief;
   var Profile = window.AccountBriefProfile;
   var Report = window.AccountBriefReport;
+  var Compare = window.AccountBriefCompare;
   var Ai = window.AccountBriefAi;
   var Net = window.AccountBriefNet;
 
   var MD_NAME = Report.FILE_NAME;
   var PROFILE_NAME = Profile.FILE_NAME;
+  var BRIEF_NAME = Compare.FILE_NAME;
   var START_NAMES = ["Notes", "CRM row", "Company site", "Press release", "Source 5", "Source 6"];
 
   // Everything the page knows. All of it is gone on reload.
@@ -33,6 +35,10 @@
   var previewPlan = null;
   var active = null;
   var runToken = 0;
+
+  // The earlier brief loaded from a brief file to compare with, already
+  // checked, or null. It is held here only and is gone on reload.
+  var earlier = null;
 
   // The API key. It lives in this one variable and in its own input, and
   // nowhere else. It is handed to Ai.buildRequest and to nothing else.
@@ -337,6 +343,103 @@
     brief.sections.forEach(function (part) {
       holder.appendChild(sectionNode(part, part.id === "signals" ? brief.unverified : null));
     });
+    renderCompare(brief);
+  }
+
+  // ---- Compare with an earlier brief -------------------------------------
+
+  // Today as 2026-03-03, by this device's clock.
+  function today() {
+    var now = new Date();
+    function two(number) {
+      return (number < 10 ? "0" : "") + number;
+    }
+    return now.getFullYear() + "-" + two(now.getMonth() + 1) + "-" + two(now.getDate());
+  }
+
+  // The brief file is built from the brief that is shown, and nothing else.
+  function saveBrief() {
+    saveFile(Compare.toText(shownBrief(), today()), "application/json", BRIEF_NAME, "Brief file downloaded. It holds what this brief shows and nothing else.", "brief-file-status");
+  }
+
+  function modeWords(mode) {
+    return mode === "ai" ? "an AI brief" : "a rules-only brief";
+  }
+
+  // One of the three lists of a section: its name with a count, then the items.
+  function compareGroup(box, name, className, items) {
+    if (items.length === 0) return;
+    box.appendChild(make("p", "compare-label " + className, name + " (" + items.length + ")"));
+    box.appendChild(listNode(items));
+  }
+
+  // Shows what changed between the earlier brief and the one shown now.
+  function renderCompare(brief) {
+    var result = byId("compare-result");
+    var holder = byId("compare-sections");
+    empty(holder);
+    result.hidden = earlier === null;
+    if (earlier === null) {
+      byId("compare-summary").textContent = "";
+      byId("compare-note").textContent = "";
+      return;
+    }
+    var changes = Compare.diff(earlier, Compare.pack(brief, ""));
+    byId("compare-summary").textContent =
+      (changes.saved === "" ? "Compared with an earlier brief" : "Compared with the brief saved on " + changes.saved) +
+      ": " +
+      changes.totals.added +
+      " new, " +
+      changes.totals.gone +
+      " gone, " +
+      changes.totals.same +
+      " unchanged.";
+    var notes = [];
+    if (changes.otherAccount) notes.push("The earlier brief has another account name: " + (changes.account === "" ? "none" : changes.account) + ".");
+    if (changes.earlierMode !== changes.mode) notes.push("The earlier brief is " + modeWords(changes.earlierMode) + " and the one shown is " + modeWords(changes.mode) + ", so most items will differ.");
+    notes.push("An item counts as unchanged only when its group, its words and its quote are the same. The source name is not compared.");
+    if (changes.earlierMode === "ai" || changes.mode === "ai") notes.push("A model rarely words a point the same way twice, so an AI brief shows more as new and gone than really changed.");
+    byId("compare-note").textContent = notes.join(" ");
+    changes.sections.forEach(function (part) {
+      var count = part.added.length + part.gone.length + part.same.length;
+      // What was shown apart is listed only when one of the two briefs has some.
+      if (part.id === Compare.UNVERIFIED_ID && count === 0) return;
+      var box = make("div", "compare-section");
+      box.id = "compare-" + part.id;
+      var title = part.id === Compare.UNVERIFIED_ID ? Brief.UNVERIFIED_TITLE : "";
+      Brief.SECTIONS.forEach(function (known) {
+        if (known.id === part.id) title = known.title;
+      });
+      box.appendChild(make("h4", "", title));
+      if (count === 0) box.appendChild(make("p", "body none", "Nothing listed in this section in either brief."));
+      else if (part.added.length === 0 && part.gone.length === 0) box.appendChild(make("p", "body none", "No change."));
+      compareGroup(box, "New", "compare-new", part.added);
+      compareGroup(box, "Gone", "compare-gone", part.gone);
+      compareGroup(box, "Unchanged", "compare-same", part.same);
+      holder.appendChild(box);
+    });
+  }
+
+  function clearCompare() {
+    earlier = null;
+    byId("compare-file").value = "";
+    byId("brief-file-status").textContent = "";
+    hideError("compare-error");
+  }
+
+  // Reads a picked brief file. A file that is refused changes nothing: a
+  // comparison already on the page stays as it was.
+  function loadBriefText(text) {
+    hideError("compare-error");
+    var read = Compare.fromText(text);
+    if (!read.ok) {
+      showError("compare-error", read.message);
+      return false;
+    }
+    earlier = read.brief;
+    renderBrief();
+    setStatus("brief-file-status", "Earlier brief loaded. The comparison is below.");
+    return true;
   }
 
   // ---- Copy, download, print --------------------------------------------
@@ -376,7 +479,7 @@
   }
 
   // The download is built in the browser and saved straight to the device,
-  // always under one of the two fixed names above.
+  // always under one of the three fixed names above.
   function saveFile(text, type, fileName, doneMessage, statusId) {
     try {
       var blob = new Blob([text], { type: type });
@@ -655,6 +758,7 @@
     byId("sell").value = "";
     byId("buyers").value = "";
     byId("profile-file").value = "";
+    clearCompare();
     byId("copy-box").hidden = true;
     byId("copy-text").value = "";
     clearProfileStatus();
@@ -740,6 +844,33 @@
       showError("profile-error", "That file could not be read.");
     };
     reader.readAsText(file);
+  });
+
+  byId("save-brief").addEventListener("click", saveBrief);
+
+  byId("compare-file").addEventListener("change", function (event) {
+    var file = event.target.files && event.target.files[0];
+    if (!file) return;
+    event.target.value = "";
+    if (file.size > Compare.MAX_BYTES) {
+      // An oversized file is refused before it is read.
+      showError("compare-error", Compare.TOO_BIG);
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+      loadBriefText(String(reader.result));
+    };
+    reader.onerror = function () {
+      showError("compare-error", "That file could not be read.");
+    };
+    reader.readAsText(file);
+  });
+
+  byId("compare-clear").addEventListener("click", function () {
+    clearCompare();
+    renderBrief();
+    setStatus("brief-file-status", "Comparison removed.");
   });
 
   byId("brief-view").addEventListener("change", function () {

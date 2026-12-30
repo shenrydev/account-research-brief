@@ -7,8 +7,8 @@ const vm = require("node:vm");
 
 const root = path.join(__dirname, "..");
 const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
-const scripts = ["guard.js", "extract.js", "sample.js", "verify.js", "brief.js", "profile.js", "report.js", "ai.js", "net.js", "app.js"];
-const pure = ["extract.js", "sample.js", "verify.js", "brief.js", "profile.js", "report.js", "ai.js"];
+const scripts = ["guard.js", "extract.js", "sample.js", "verify.js", "brief.js", "profile.js", "report.js", "compare.js", "ai.js", "net.js", "app.js"];
+const pure = ["extract.js", "sample.js", "verify.js", "brief.js", "profile.js", "report.js", "compare.js", "ai.js"];
 const html = read("index.html");
 const Ai = require("../ai.js");
 const Sample = require("../sample.js");
@@ -390,7 +390,7 @@ test("the only elements a script makes are a fixed, harmless few, and one link f
   assert.equal(app.match(/make\("a"/g).length, 1);
 });
 
-test("the only link a script makes is to a file it just built, saved under one of two fixed names", () => {
+test("the only link a script makes is to a file it just built, saved under one of three fixed names", () => {
   const app = read("app.js");
   assert.deepEqual(app.match(/\.href = [^;]+;/g), [".href = url;"]);
   assert.match(app, /var url = URL\.createObjectURL\(blob\);/);
@@ -399,8 +399,11 @@ test("the only link a script makes is to a file it just built, saved under one o
   assert.match(app, /var PROFILE_NAME = Profile\.FILE_NAME;/);
   assert.match(read("report.js"), /var FILE_NAME = "account-research-brief\.md";/);
   assert.match(read("profile.js"), /var FILE_NAME = "account-research-brief-profile\.json";/);
-  // The helper, and one call for each of the two files. Both names are constants.
-  assert.equal(app.match(/saveFile\(/g).length, 3);
+  assert.match(app, /var BRIEF_NAME = Compare\.FILE_NAME;/);
+  assert.match(read("compare.js"), /var FILE_NAME = "account-research-brief-saved\.json";/);
+  // The helper, and one call for each of the three files. All three names are constants.
+  assert.equal(app.match(/saveFile\(/g).length, 4);
+  assert.match(app, /saveFile\(Compare\.toText\(shownBrief\(\), today\(\)\), "application\/json", BRIEF_NAME, /);
   assert.equal(app.match(/new Blob\(/g).length, 1);
   assert.match(app, /link\.download = fileName;/);
   assert.match(app, /saveFile\(Report\.buildMarkdown\(shownBrief\(\)\), "text\/markdown;charset=utf-8", MD_NAME, /);
@@ -419,15 +422,33 @@ test("the profile file is built from the offer and the signal words alone, and r
   assert.match(code, /if \(text\.length > MAX_BYTES\) return refuse\(TOO_BIG\);[\s\S]*JSON\.parse\(text\)/);
 });
 
-test("a file is only read when the user picks one, in one place, and an oversized one is not read at all", () => {
+test("a file is only read when the user picks one, in two places, and an oversized one is not read at all", () => {
   const app = read("app.js");
-  assert.equal(app.match(/new FileReader\(\)/g).length, 1);
-  assert.equal(app.match(/\.readAsText\(file\)/g).length, 1);
+  // Two places: the profile file and the earlier brief file.
+  assert.equal(app.match(/new FileReader\(\)/g).length, 2);
+  assert.equal(app.match(/\.readAsText\(file\)/g).length, 2);
+  assert.match(app, /if \(file\.size > Compare\.MAX_BYTES\) \{[^}]*showError\("compare-error", Compare\.TOO_BIG\);\s*return;\s*\}\s*var reader = new FileReader\(\);/);
   assert.doesNotMatch(app, /readAsDataURL|readAsArrayBuffer|readAsBinaryString|\.arrayBuffer\(|\.stream\(|webkitRelativePath|showOpenFilePicker|DataTransfer|["']drop["']/);
   assert.match(app, /if \(file\.size > Profile\.MAX_BYTES\) \{[^}]*showError\("profile-error", Profile\.TOO_BIG\);\s*return;\s*\}\s*var reader = new FileReader\(\);/);
   const inputs = [...html.matchAll(/<input[^>]*type="file"[^>]*>/g)].map((m) => m[0]);
-  assert.equal(inputs.length, 1);
+  assert.equal(inputs.length, 2);
   inputs.forEach((input) => assert.doesNotMatch(input, /multiple|webkitdirectory|capture|\sname=/));
+});
+
+test("the brief file is built from the shown brief alone, and read by one function that refuses anything malformed", () => {
+  const app = read("app.js");
+  assert.equal(app.match(/Compare\.toText\(/g).length, 1);
+  assert.equal(app.match(/Compare\.fromText\(/g).length, 1);
+  assert.equal(app.match(/Compare\.pack\(/g).length, 1);
+  assert.match(app, /var read = Compare\.fromText\(text\);\s*if \(!read\.ok\) \{\s*showError\("compare-error", read\.message\);\s*return false;/);
+  assert.match(app, /var changes = Compare\.diff\(earlier, Compare\.pack\(brief, ""\)\);/);
+  // The earlier brief is set in one place, from a file that passed the check, and cleared in one.
+  assert.deepEqual(app.match(/\bearlier = [^;]+;/g), ["earlier = null;", "earlier = null;", "earlier = read.brief;"]);
+  // Comments and the words inside messages are set aside, so only code is looked at.
+  const code = read("compare.js").replace(/\/\/.*$/gm, "").replace(/"(?:[^"\\]|\\.)*"/g, '""');
+  assert.doesNotMatch(code, /apiKey|\bkey\b|offer|\bsell\b|buyers|\.chars\b|\.note\b|reason/i);
+  assert.equal(code.match(/JSON\.parse\(/g).length, 1);
+  assert.match(code, /if \(text\.length > MAX_BYTES\) return refuse\(TOO_BIG\);[\s\S]*JSON\.parse\(text\)/);
 });
 
 test("the page writes to the clipboard when asked and never reads it", () => {
@@ -485,6 +506,7 @@ test("the list of files in the project is pinned", () => {
     "ai.js",
     "app.js",
     "brief.js",
+    "compare.js",
     "extract.js",
     "guard.js",
     "index.html",
@@ -497,6 +519,7 @@ test("the list of files in the project is pinned", () => {
     "style.css",
     "test/ai.test.js",
     "test/brief.test.js",
+    "test/compare.test.js",
     "test/extract.test.js",
     "test/net.test.js",
     "test/page.test.js",
@@ -572,10 +595,10 @@ test("the styles set no fixed width that could push a narrow screen sideways, an
 
 test("every control on the page has a label, and every button has words on it", () => {
   const ids = [...html.matchAll(/<(?:input|select|textarea)\b[^>]*\sid="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(ids, ["account", "sell", "buyers", "signal-words", "profile-file", "brief-view", "copy-text", "provider", "model", "api-key", "ai-preview-body"]);
+  assert.deepEqual(ids, ["account", "sell", "buyers", "signal-words", "profile-file", "brief-view", "copy-text", "compare-file", "provider", "model", "api-key", "ai-preview-body"]);
   ids.forEach((id) => assert.match(html, new RegExp(`<label for="${id}"`), `${id} has no label`));
   const buttons = [...html.matchAll(/<button\b[^>]*>([^<]*)<\/button>/g)];
-  assert.equal(buttons.length, 12);
+  assert.equal(buttons.length, 14);
   buttons.forEach((m) => {
     assert.ok(m[1].trim().length > 3, m[0]);
     assert.match(m[0], /type="button"/);

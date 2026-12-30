@@ -11,13 +11,14 @@ const vm = require("node:vm");
 
 const root = path.join(__dirname, "..");
 const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
-const scripts = ["extract.js", "sample.js", "verify.js", "brief.js", "profile.js", "report.js", "ai.js", "net.js", "app.js"];
+const scripts = ["extract.js", "sample.js", "verify.js", "brief.js", "profile.js", "report.js", "compare.js", "ai.js", "net.js", "app.js"];
 const html = read("index.html");
 const Extract = require("../extract.js");
 const Sample = require("../sample.js");
 const Brief = require("../brief.js");
 const Report = require("../report.js");
 const Profile = require("../profile.js");
+const Compare = require("../compare.js");
 const Ai = require("../ai.js");
 
 // Not a real key. It only has the shape of one.
@@ -553,6 +554,230 @@ test("a profile file over the size cap is refused before it is read", () => {
   assert.equal(page.text("profile-error"), Profile.TOO_BIG);
 });
 
+// ---- Compare with an earlier brief ----
+
+// The words under one section of the comparison, as { New: [...], Gone: [...], Unchanged: [...] }.
+function compared(page, id) {
+  const box = page.get("compare-sections").children.find((node) => node.id === id);
+  if (!box) return null;
+  const out = { title: box.children[0].textContent };
+  let name = "";
+  box.children.slice(1).forEach((node) => {
+    if (/^compare-label/.test(node.className)) name = node.textContent.replace(/ \(\d+\)$/, "");
+    else if (node.className === "items") out[name] = node.children.map((item) => item.textContent);
+    else out.words = node.textContent;
+  });
+  return out;
+}
+
+// Loads the example, saves its brief file, and gives the page and the file.
+function savedExample() {
+  const page = withExample();
+  page.click("save-brief");
+  return { page, file: page.downloads[page.downloads.length - 1] };
+}
+
+test("Download brief file saves what the brief shows under one fixed name, with today's date, and makes no request", () => {
+  const { page, file } = savedExample();
+  assert.equal(file.name, "account-research-brief-saved.json");
+  const saved = JSON.parse(file.text);
+  assert.equal(saved.format, Compare.FORMAT);
+  assert.match(saved.brief.saved, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(saved.brief.saved.slice(0, 4), String(new Date().getFullYear()));
+  assert.equal(saved.brief.account, Sample.ACCOUNT);
+  assert.deepEqual(saved.brief.sections.map((part) => part.items.length), [4, 10, 0, 3, 0, 2]);
+  assert.match(page.text("brief-file-status"), /^Brief file downloaded\./);
+  assert.deepEqual(page.requests, []);
+});
+
+test("a brief file never holds the key, the offer, or pasted text the brief does not show", () => {
+  const page = withExample();
+  page.type("api-key", KEY);
+  page.click("save-brief");
+  const text = page.downloads[0].text;
+  assert.doesNotMatch(text, /sk-test/);
+  assert.ok(!text.includes(Sample.OFFER.sell));
+  assert.ok(!text.includes(Sample.OFFER.buyers));
+  assert.doesNotMatch(text, /555-0142|brindlemoor\.example|Region: Upper Midwest/);
+});
+
+test("with no earlier brief loaded, no comparison is shown", () => {
+  const page = withExample();
+  assert.equal(page.get("compare-result").hidden, true);
+  assert.deepEqual(page.get("compare-sections").children, []);
+  assert.equal(page.get("compare-error").hidden, true);
+});
+
+test("an earlier brief file loaded into the same brief shows everything as unchanged", () => {
+  const { page, file } = savedExample();
+  page.pick("compare-file", file.text);
+  assert.equal(page.get("compare-error").hidden, true);
+  assert.equal(page.get("compare-result").hidden, false);
+  assert.match(page.text("compare-summary"), /^Compared with the brief saved on \d{4}-\d{2}-\d{2}: 0 new, 0 gone, 37 unchanged\.$/);
+  assert.deepEqual(page.get("compare-sections").children.map((node) => node.id), ["compare-company", "compare-signals", "compare-priorities", "compare-people", "compare-questions", "compare-gaps"]);
+  assert.equal(compared(page, "compare-company").title, "What the company does");
+  assert.equal(compared(page, "compare-company").Unchanged.length, 4);
+  assert.equal(compared(page, "compare-company").words, "No change.");
+  assert.equal(compared(page, "compare-priorities").words, "Nothing listed in this section in either brief.");
+  assert.equal(compared(page, "compare-signals").New, undefined);
+  assert.match(page.text("compare-note"), /An item counts as unchanged only when its group, its words and its quote are the same\. The source name is not compared\.$/);
+  assert.match(page.text("brief-file-status"), /^Earlier brief loaded\./);
+  assert.equal(page.get("compare-file").value, "");
+  assert.deepEqual(page.requests, []);
+});
+
+test("the comparison follows the text as it is typed, with the figures the README gives", () => {
+  const { page, file } = savedExample();
+  page.pick("compare-file", file.text);
+  page.type("source-text-1", Sample.SOURCES[0].text.replace("want it gone by Q3 2026", "want it gone by Q4 2026") + "\nThey signed a contract renewal with their current vendor in June 2026.");
+  page.type("source-text-3", Sample.SOURCES[2].text.replace("We are hiring 25 drivers and two dispatch planners this spring.", "We are hiring 40 drivers this summer."));
+  assert.match(page.text("compare-summary"), /: 6 new, 5 gone, 32 unchanged\.$/);
+  const signals = compared(page, "compare-signals");
+  assert.equal(page.get("compare-signals").children.filter((node) => /^compare-label/.test(node.className)).map((node) => node.textContent).join(", "), "New (6), Gone (4), Unchanged (24)");
+  assert.deepEqual(signals.New.slice(0, 3), [
+    'Hiring"We are hiring 40 drivers this summer."Company site, About page',
+    'Migration"They are migrating off a legacy dispatch system and want it gone by Q4 2026."Rep notes',
+    'Contract"They signed a contract renewal with their current vendor in June 2026."Rep notes',
+  ]);
+  assert.deepEqual(signals.New.slice(3), ["Numbers with units40 drivers", "DatesQ4 2026", "DatesJune 2026"]);
+  assert.deepEqual(signals.Gone, [
+    'Hiring"We are hiring 25 drivers and two dispatch planners this spring."Company site, About page',
+    'Migration"They are migrating off a legacy dispatch system and want it gone by Q3 2026."Rep notes',
+    "Numbers with units25 drivers",
+    "DatesQ3 2026",
+  ]);
+  assert.deepEqual(compared(page, "compare-gaps").Gone, ['No sentence with a "Contract" word.']);
+  assert.deepEqual(page.requests, []);
+});
+
+test("a brief file from another day loads into a fresh page, and a different account name is said", () => {
+  const { file } = savedExample();
+  const page = openPage();
+  page.type("account", "Another account");
+  page.type("source-text-1", "We are hiring 25 drivers and two dispatch planners this spring. They raised money.");
+  page.pick("compare-file", file.text.replace(/"saved": "[^"]*"/, '"saved": "2026-09-01"'));
+  assert.match(page.text("compare-summary"), /^Compared with the brief saved on 2026-09-01: /);
+  assert.match(page.text("compare-note"), /^The earlier brief has another account name: Brindlemoor Cold Chain \(made-up example\)\./);
+  // The same sentence under another source name is the same item.
+  assert.deepEqual(compared(page, "compare-signals").Unchanged, ['Hiring"We are hiring 25 drivers and two dispatch planners this spring."Notes', "Numbers with units25 drivers"]);
+  assert.deepEqual(compared(page, "compare-signals").New, ['Funding"They raised money."Notes']);
+});
+
+test("Remove the comparison takes it off the page, and Clear everything forgets the earlier brief", () => {
+  const { page, file } = savedExample();
+  page.pick("compare-file", file.text);
+  page.click("compare-clear");
+  assert.equal(page.get("compare-result").hidden, true);
+  assert.deepEqual(page.get("compare-sections").children, []);
+  assert.equal(page.text("compare-summary"), "");
+  assert.equal(page.text("brief-file-status"), "Comparison removed.");
+  page.pick("compare-file", file.text);
+  assert.equal(page.get("compare-result").hidden, false);
+  page.click("clear");
+  page.click("load-example");
+  assert.equal(page.get("compare-result").hidden, true);
+  assert.deepEqual(page.get("compare-sections").children, []);
+});
+
+const badBriefFiles = {
+  "not JSON": ["not json", Compare.NOT_BRIEF],
+  "the Markdown download": [Report.buildMarkdown(Brief.fromRules({ account: "", offer: {} }, Extract.extract(Sample.SOURCES))), Compare.NOT_BRIEF],
+  "a profile file": [Profile.toText({ sell: "", buyers: "", signalWords: Extract.defaultCategories() }), Compare.NOT_BRIEF],
+  "a newer version": [JSON.stringify({ format: Compare.FORMAT, version: 2, brief: {} }), Compare.NEWER],
+  "a key in it": [(text) => text.replace('"saved"', '"apiKey": "' + KEY + '", "saved"'), Compare.BAD_VALUE],
+  "pasted sources in it": [(text) => text.replace('"saved"', '"sources": [{"name": "x", "text": "ZZ-secret-ZZ"}], "saved"'), Compare.BAD_VALUE],
+  "a control character in an item": [(text) => text.replace("We are hiring 25 drivers", "We are hiring\\u0000<script>alert(1)</script> 25 drivers"), Compare.BAD_VALUE],
+  "a part named __proto__": [(text) => text.replace('"saved"', '"__proto__": {"hidden": false, "textContent": "ZZ-secret-ZZ"}, "saved"'), Compare.BAD_VALUE],
+};
+for (const [name, [made, message]] of Object.entries(badBriefFiles)) {
+  test(`a bad brief file is refused whole and changes nothing: ${name}`, () => {
+    const { page, file } = savedExample();
+    const text = typeof made === "function" ? made(file.text) : made;
+    assert.notEqual(text, file.text);
+    page.pick("compare-file", text);
+    assert.equal(page.get("compare-error").hidden, false);
+    assert.equal(page.text("compare-error"), message);
+    assert.equal(page.get("compare-result").hidden, true);
+    assert.deepEqual(page.get("compare-sections").children, []);
+    assert.equal(page.items("section-signals").length, 10);
+    assert.doesNotMatch(page.everything(), /sk-test|ZZ-secret-ZZ|<script>/);
+    assert.deepEqual(page.requests, []);
+  });
+}
+
+test("a bad brief file leaves a comparison that is already shown as it was, and a good one clears the error", () => {
+  const { page, file } = savedExample();
+  page.pick("compare-file", file.text);
+  const before = page.text("compare-sections");
+  page.pick("compare-file", "not json");
+  assert.equal(page.text("compare-error"), Compare.NOT_BRIEF);
+  assert.equal(page.get("compare-result").hidden, false);
+  assert.equal(page.text("compare-sections"), before);
+  page.pick("compare-file", file.text);
+  assert.equal(page.get("compare-error").hidden, true);
+  assert.equal(page.text("compare-error"), "");
+});
+
+test("a brief file over the size cap is refused before it is read", () => {
+  const page = withExample();
+  let readCalls = 0;
+  const file = { name: "big.json", size: Compare.MAX_BYTES + 1 };
+  Object.defineProperty(file, "text", { get: () => (readCalls++, "{}") });
+  page.get("compare-file").files = [file];
+  page.get("compare-file").fire("change");
+  assert.equal(page.text("compare-error"), Compare.TOO_BIG);
+  assert.equal(readCalls, 0);
+  assert.equal(page.get("compare-result").hidden, true);
+});
+
+test("hostile text in a brief file lands as plain text only, in elements of a fixed few kinds", () => {
+  const { page, file } = savedExample();
+  const hostile = '<img src=x onerror=alert(1)><script>alert(2)</script> [x](javascript:alert(3)) https://bad.example/steal';
+  const saved = JSON.parse(file.text);
+  saved.brief.account = "<b>Other</b>";
+  saved.brief.sections[1].items[0] = { label: "<i>Group</i>", text: hostile, quote: hostile, source: "<u>src</u>" };
+  saved.brief.sections[1].facts[0].values[0] = { text: "<s>1</s>", source: "<u>src</u>" };
+  const count = page.made.length;
+  page.pick("compare-file", JSON.stringify(saved));
+  assert.equal(page.get("compare-error").hidden, true);
+  assert.ok(compared(page, "compare-signals").Gone.some((text) => text.includes(hostile)));
+  assert.match(page.text("compare-note"), /another account name: <b>Other<\/b>\./);
+  const fresh = page.made.slice(count);
+  assert.ok(fresh.length > 20);
+  assert.deepEqual([...new Set(fresh.map((node) => node.tagName))].sort(), ["div", "h3", "h4", "li", "p", "span", "strong", "ul"]);
+  fresh.forEach((node) => {
+    assert.deepEqual(node.attributes, {});
+    assert.equal(node.href, undefined);
+    assert.equal(node.src, undefined);
+  });
+  assert.deepEqual(page.requests, []);
+});
+
+test("an AI brief can be saved and compared, with what was shown apart listed under its own heading", async () => {
+  const first = withExample(() => anthropicOk(good));
+  await send(first);
+  first.click("save-brief");
+  const file = first.downloads[0];
+  assert.equal(JSON.parse(file.text).brief.mode, "ai");
+  assert.doesNotMatch(file.text, /sk-test/);
+  const changed = Object.assign({}, good, { signals: good.signals.slice(0, 1).concat([{ signal: "Locked into a rival", quote: "They signed a five year contract with a rival in June.", source: 1 }]) });
+  const page = withExample(() => anthropicOk(changed));
+  await send(page);
+  page.pick("compare-file", file.text);
+  assert.deepEqual(page.get("compare-sections").children.map((node) => node.id).slice(-1), ["compare-unverified"]);
+  const apart = compared(page, "compare-unverified");
+  assert.equal(apart.title, "Not found in your sources");
+  assert.equal(apart.New.length, 1);
+  assert.equal(apart.Gone.length, 1);
+  assert.equal(apart.Unchanged.length, 1);
+  assert.deepEqual(compared(page, "compare-signals").Gone, ['New funding"the company raised $12 million in a series b round"Press release']);
+  assert.match(page.text("compare-note"), /A model rarely words a point the same way twice/);
+  // Switching to the rules-only view compares that brief instead, and says the kinds differ.
+  page.choose("brief-view", "rules");
+  assert.match(page.text("compare-note"), /The earlier brief is an AI brief and the one shown is a rules-only brief, so most items will differ\./);
+  assert.equal(page.requests.length, 1);
+});
+
 // ---- AI mode: what is sent ----
 
 test("the AI section lists each source that has text, ticked, and says nothing is sent yet", () => {
@@ -657,6 +882,8 @@ for (const [provider, url, reply] of [
     page.click("copy-md");
     page.click("download-md");
     page.click("save-profile");
+    page.click("save-brief");
+    assert.equal(page.downloads.length, 3);
     assert.doesNotMatch(page.everything(), /sk-test/);
     assert.doesNotMatch(page.copied.join("\n"), /sk-test/);
     assert.doesNotMatch(page.downloads.map((item) => item.name + item.text).join("\n"), /sk-test/);
