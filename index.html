@@ -258,8 +258,10 @@
           <li>
             <strong>The quote check.</strong> In an AI brief, a quote passes only if it is a piece of a
             source you sent, ignoring capitals, line breaks, extra spaces and curly or straight quote
-            marks. A changed word fails. A quote under 8 characters is too short to check and fails.
-            A person passes only if the name is in the sources too.
+            marks. A quote must start and end on a whole word, so a changed word fails, and so does a
+            word or a number cut short. A quote under 8 characters is too short to check and fails.
+            A person passes only if the name is in the sources too, as whole words. A person's role
+            is the model's wording and is not checked.
           </li>
         </ul>
       </section>

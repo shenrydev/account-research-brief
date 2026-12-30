@@ -339,9 +339,15 @@ test("a model's reply reaches the page through the shape check and the quote che
   assert.match(brief, /else unverified\.items\.push\(\{ label: "Signal"/);
 });
 
-test("the quote check compares plain text and ignores only capitals, spacing and kinds of quote mark and dash", () => {
+test("the quote check compares plain text on whole words and ignores only capitals, spacing and kinds of quote mark and dash", () => {
   const verify = read("verify.js").replace(/\/\/.*$/gm, "");
-  assert.equal(verify.match(/\.indexOf\(text\) !== -1/g).length, 3);
+  // One helper does every search, and it is the only place that looks a piece up.
+  assert.deepEqual(verify.match(/\.indexOf\([^)]*\)/g), [".indexOf(piece)", ".indexOf(piece, at + 1)"]);
+  assert.equal(verify.match(/\bwithin\(/g).length, 4);
+  assert.match(verify, /if \(standsAlone\(text, at, at \+ piece\.length\)\) return true;/);
+  // The only patterns are the two fixed ones that say what a letter or a digit is.
+  assert.deepEqual(verify.match(/\/\[[^\n]*?\]\/u/g), ["/[\\p{L}\\p{N}\\p{M}]/u"]);
+  assert.match(verify, /var DIGIT = \/\\p\{N\}\/u;/);
   assert.doesNotMatch(verify, /RegExp|\.match\(|\.search\(|similar|distance|fuzzy|includes\(/i);
   assert.match(verify, /var MIN_CHARS = 8;/);
 });
@@ -636,6 +642,19 @@ test("the page says where requests go, what is sent, and that quotes are checked
   assert.match(flat, /It is never saved, never put in a link or a download, and it is gone when you reload or press "Forget key"\./);
   assert.match(flat, /Create a key just for this, with a low spending limit and only the access it needs, and revoke it when you are done\./);
   assert.match(flat, /text inside a pasted source could try to steer it\. A checked quote shows the words are in your text, not that the model read them correctly\./);
+});
+
+test("the page and the docs say a quote must stand on whole words and that a person's role is not checked", () => {
+  const flat = html.replace(/\s+/g, " ");
+  assert.match(flat, /A quote must start and end on a whole word, so a changed word fails, and so does a word or a number cut short\./);
+  assert.match(flat, /A person's role is the model's wording and is not checked\./);
+  const readme = read("README.md");
+  assert.match(readme, /A quote must start and end on a whole word, so a changed word fails/);
+  assert.match(readme, /the role beside a name is the model's wording, and the quote is not checked for being about that person/);
+  const security = read("SECURITY.md");
+  assert.match(security, /A quote must start and end on a whole word/);
+  assert.match(security, /A person's role is not checked\. It is the model's wording/);
+  assert.match(read("brief.js"), /The role is the model's wording and is not checked/);
 });
 
 test("the page says what a profile file holds", () => {

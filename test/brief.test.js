@@ -296,3 +296,38 @@ test("hostile text from a model is carried as plain text, flagged or not", () =>
   assert.equal(brief.unverified.items[0].text, "<img src=x onerror=alert(1)>");
   assert.equal(part(brief, "priorities").items[0].text, "[click](javascript:alert(1))");
 });
+
+// ---- Whole words, and what is not checked ----
+
+test("a quote with a word changed by cutting it short is shown apart, not among the signals", () => {
+  const sources = [{ name: "Notes", text: "They are never going public. The board has not approved the plan." }];
+  const made = Brief.fromAi(input, reply({ signals: [
+    { signal: "Going public", quote: "ever going public", source: 1 },
+    { signal: "Plan approved", quote: "e approved the plan", source: 1 },
+    { signal: "Going public", quote: "never going pub", source: 1 },
+    { signal: "Not going public", quote: "never going public", source: 1 },
+  ], people: [] }), sources, Verify);
+  assert.deepEqual(part(made, "signals").items.map((item) => item.quote), ["never going public"]);
+  assert.deepEqual(made.unverified.items.map((item) => item.quote), ["ever going public", "e approved the plan", "never going pub"]);
+  made.unverified.items.forEach((item) => assert.equal(item.reason, "Not found in your sources."));
+});
+
+test("a made-up person whose name is only a piece of another word is shown apart", () => {
+  const sources = [{ name: "Notes", text: "The annual review is also due. We have seen it." }];
+  const people = ["Ann", "Al", "ve"].map((name) => ({ name, role: "CEO", quote: "The annual review is also due.", source: 1 }));
+  const made = Brief.fromAi(input, reply({ signals: [], people }), sources, Verify);
+  assert.deepEqual(part(made, "people").items, []);
+  assert.deepEqual(made.unverified.items.map((item) => item.text), ["Ann, CEO", "Al, CEO", "ve, CEO"]);
+  made.unverified.items.forEach((item) => assert.equal(item.reason, "This name does not appear in your sources."));
+});
+
+test("the people section says the role is the model's wording and is not checked", () => {
+  const note = part(ai(), "people").note;
+  assert.equal(
+    note,
+    "Each name and each quote below was found in the sources. The role is the model's wording and is not checked, and the quote is not checked for being about that person."
+  );
+  // A wrong role beside a real name and a real quote does pass, which is why the note says so.
+  const brief = ai({ people: [{ name: "Teodor Vasska", role: "Chief Executive", quote: "The company raised $12 million.", source: 2 }] });
+  assert.equal(part(brief, "people").items[0].text, "Teodor Vasska, Chief Executive");
+});

@@ -36,7 +36,8 @@ Nothing leaves your browser.
 
 - A reply must be JSON with the six fixed parts, or it is not used. Anything else in it is dropped.
 - Every piece of text from a reply is cut at a fixed length, stripped of control characters and placed on the page as plain text.
-- Every signal and every person must carry a quote. The page looks for each quote in the sources that were sent, ignoring only capitals, line breaks, extra spaces and the kind of quote mark or dash. A quote that is not there, or is under 8 characters, is flagged "Not found in your sources" and shown apart from the checked signals, on the page, in the Markdown and in print. A person whose name is not in the sources is flagged the same way.
+- Every signal and every person must carry a quote. The page looks for each quote in the sources that were sent, ignoring only capitals, line breaks, extra spaces and the kind of quote mark or dash. A quote must start and end on a whole word: the character on each side of it in the source must not be a letter or a digit, so "ever going public" is not found in "never going public", and a number such as 1,200 cannot be cut in two. A quote that is not there, or is under 8 characters, is flagged "Not found in your sources" and shown apart from the checked signals, on the page, in the Markdown and in print. A person whose name is not in the sources as whole words is flagged the same way, so the name "Ann" is not found in "annual".
+- A person's role is not checked. It is the model's wording, and the quote beside a person is not checked for being about that person. The page says so above the list of people.
 - The check is done by the page, not by the model. The model's own claim about which source a quote is from is not trusted: the page shows the source the quote was really found in.
 
 ### Your key
@@ -99,8 +100,9 @@ Tests in `test/security.test.js`, `test/page.test.js`, `test/verify.test.js`, `t
 - A browser or a password manager may still offer to save the key field, even though the page asks it not to.
 - The policy allows the two provider hosts, not just the two addresses. A policy set in a page cannot be narrower than that in every browser, so the single address for each host is fixed in `net.js` and pinned by tests.
 - Marking pasted text as data lowers the chance that text in a source steers the model. It cannot rule it out.
-- The quote check proves that the quoted words are in your sources. It does not prove that the model's label for a signal, its summary, its priorities or its questions are right, and it does not check those sections at all. A model can also quote real words out of context.
+- The quote check proves that the quoted words are in your sources. It does not prove that the model's label for a signal, the role it gives a person, its summary, its priorities or its questions are right, and it does not check those at all. A model can also quote real words out of context.
 - The quote check ignores capitals, spacing and the kind of quote mark or dash. Two sentences that differ only in those ways count as the same.
+- The whole word rule is strict. A real quote that starts or ends in the middle of a word, or right after a letter with no space, is flagged as not found. In text written without spaces between words, only a quote that runs from one break to the next can pass.
 - The request formats for the two providers are tested against stand-in replies, not against the live services.
 - The frame protection relies on script, because GitHub Pages cannot send the response header that does this job natively. It fails closed: if scripts are disabled, the page stays hidden.
 - A downloaded brief is an ordinary file on your device. It holds quotes from your pasted text. Whoever you send it to can read them.

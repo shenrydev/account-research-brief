@@ -160,7 +160,7 @@
     });
 
     var people = section("people");
-    people.note = "Each name and each quote below was found in the sources.";
+    people.note = "Each name and each quote below was found in the sources. The role is the model's wording and is not checked, and the quote is not checked for being about that person.";
     result.people.forEach(function (item) {
       var text = item.role === "" ? item.name : item.name + ", " + item.role;
       if (!verify.mentions(item.name, prepared)) {

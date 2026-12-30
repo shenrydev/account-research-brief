@@ -106,7 +106,8 @@ This part is optional and off until you press Send.
 - **A preview first:** the page shows the exact request body before anything is sent. Any change after that removes the preview, and Send needs a fresh one.
 - **One request for a brief:** with a two minute limit. "Stop" drops it.
 - **Structured output:** the model is asked for the six sections in a fixed JSON shape. A reply in any other shape is not used.
-- **Every signal needs a quote:** and every person too. The page checks each quote against the sources you sent, ignoring only capitals, line breaks, extra spaces and the kind of quote mark or dash. A changed word fails. A quote under 8 characters is too short to check and fails. A person passes only if the name is in the sources too.
+- **Every signal needs a quote:** and every person too. The page checks each quote against the sources you sent, ignoring only capitals, line breaks, extra spaces and the kind of quote mark or dash. A quote must start and end on a whole word, so a changed word fails, and so does a word or a number cut short. A quote under 8 characters is too short to check and fails. A person passes only if the name is in the sources too, as whole words.
+- **A person's role is not checked:** the role beside a name is the model's wording, and the quote is not checked for being about that person. The page says so above the list.
 - **A failed quote is never trusted silently:** it is shown apart, under "Not found in your sources", on the page, in the Markdown and in print.
 - **Pasted text is treated as data:** it is sent inside one marked block, and the instruction tells the model to ignore anything in it that looks like an instruction.
 - **The reply is treated as untrusted:** it is cut at fixed lengths and placed on the page as plain text.
