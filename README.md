@@ -111,7 +111,7 @@ The page also has "Load a batch example". It loads the same company and a second
 
 A date such as 03/04/2026 means 3 April in some places and 4 March in others. The page does not know which, so it does not pick.
 
-- **What is read:** two numbers and a four digit year with the same mark between them: 03/04/2026, 3.4.2026 or 03-04-2026.
+- **What is read:** two numbers and a four digit year with the same mark between them: 03/04/2026, 3.4.2026 or 03-04-2026. Two such dates joined by a hyphen, a slash or a dot, as in the range 03/04/2026-05/04/2026, are each read. A date that is only part of a longer run of numbers, as in 1/2/3/2026, is not read.
 - **Only one reading is a real day:** 25/04/2026 can only be 25 April 2026, so that is what the brief says, whatever you chose.
 - **Both readings are real days:** the brief shows both and marks the date ambiguous. A line under the signals says how many there are.
 - **You choose:** "How to read a date such as 03/04/2026" has three settings: not chosen, day first and month first. It starts on not chosen. Once you choose, each such date says how it was read.
@@ -300,7 +300,7 @@ Needs Node 20 or newer. No install step.
 node --test
 ```
 
-There are 1103 tests. They run on Linux and Windows on every push. No test calls a real provider or uses a real key.
+There are 1127 tests. They run on Linux and Windows on every push. No test calls a real provider or uses a real key.
 
 ## Files
 

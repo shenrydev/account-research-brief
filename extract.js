@@ -443,7 +443,10 @@
       "|FY\\s?(?:" + YEAR + "|\\d{2})" +
       "|(?:in|by|since|during|until|before|after|early|mid|late|end of)\\s" + YEAR +
       // Two numbers and a year with the same mark between them, as 03/04/2026.
-      "|(?<![\\/.-])\\d{1,2}([\\/.-])\\d{1,2}\\1" + YEAR +
+      // It may not start right after one of those marks, so no part of a
+      // longer run of numbers is read, unless what stands before the mark
+      // is such a date itself, as in the range 03/04/2026-05/04/2026.
+      "|(?:(?<![\\/.-])|(?<=(?<![\\p{L}\\p{N}\\/.-])(?:\\d{1,2}[\\/.-]\\d{1,2}[\\/.-]" + YEAR + "[\\/.-]){1,3}))\\d{1,2}([\\/.-])\\d{1,2}\\1" + YEAR +
       ")(?![\\p{L}\\p{N}])",
     "giu"
   );

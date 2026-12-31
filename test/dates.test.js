@@ -366,3 +366,46 @@ test("the second example account has two dates that could be read two ways and o
   assert.deepEqual(texts("mdy").filter((text) => /read/.test(text)), ["09/12/2026, read month first as 12 September 2026", "06/05/2026, read month first as 5 June 2026"]);
   assert.equal(Extract.extract(Sample.SECOND.SOURCES).ambiguousDates, 2);
 });
+
+// ---- Two dates written as a range ----
+
+const RANGES = [
+  ["03/04/2026-05/04/2026", ["03/04/2026", "05/04/2026"]],
+  ["25/04/2026-28/04/2026", ["25/04/2026", "28/04/2026"]],
+  ["03.04.2026-05.04.2026", ["03.04.2026", "05.04.2026"]],
+  ["03-04-2026-05-04-2026", ["03-04-2026", "05-04-2026"]],
+  ["3/4/2026-5/4/2026", ["3/4/2026", "5/4/2026"]],
+  ["03/04/2026/05/04/2026", ["03/04/2026", "05/04/2026"]],
+  ["03/04/2026.05/04/2026", ["03/04/2026", "05/04/2026"]],
+  ["01/02/2026-03/02/2026-05/02/2026", ["01/02/2026", "03/02/2026", "05/02/2026"]],
+  ["03/04/2026 - 05/04/2026", ["03/04/2026", "05/04/2026"]],
+  ["03/04/2026\u201305/04/2026", ["03/04/2026", "05/04/2026"]],
+];
+for (const [text, dates] of RANGES) {
+  test(`both dates of the range ${JSON.stringify(text)} are read, each on its own`, () => {
+    for (const order of ["", "dmy", "mdy"]) {
+      const found = datesOf(`Trial runs ${text} this year.`, order);
+      assert.deepEqual(found.map((item) => item.split(",")[0]), dates, order);
+      // Each is read just as it is when it stands alone.
+      found.forEach((item, index) => assert.deepEqual([item], datesOf(`Due ${dates[index]}.`, order)));
+    }
+  });
+}
+
+test("a range read day first and month first says how each of its two dates was read", () => {
+  assert.deepEqual(datesOf("Trial runs 03/04/2026-05/04/2026.", ""), ["03/04/2026, ambiguous: 3 April 2026 or 4 March 2026", "05/04/2026, ambiguous: 5 April 2026 or 4 May 2026"]);
+  assert.deepEqual(datesOf("Trial runs 03/04/2026-05/04/2026.", "dmy"), ["03/04/2026, read day first as 3 April 2026", "05/04/2026, read day first as 5 April 2026"]);
+  assert.deepEqual(datesOf("Trial runs 03/04/2026-05/04/2026.", "mdy"), ["03/04/2026, read month first as 4 March 2026", "05/04/2026, read month first as 4 May 2026"]);
+});
+
+for (const text of ["1/2/3/2026", "12/03/04/2026", "1-2-3-2026", "1.2.3.2026", "1/2/3/2026-4/5/2026", "2026-03/04/2026", "2026-03-04/05/2026", "12-03/04/2026", "5-03/04/2026", "0.03/04/2026", "03/04/20265/04/2026", "x03/04/2026-05/04/2026"]) {
+  test(`in ${text} no part of a longer run of numbers is read as a date`, () => {
+    for (const order of ["", "dmy", "mdy"]) assert.deepEqual(datesOf(`Value ${text} here`, order).filter((found) => /read|ambiguous|can only/.test(found)), [], order);
+  });
+}
+
+test("a long run of dates joined by hyphens does not slow the rules", () => {
+  const started = Date.now();
+  Extract.extract([{ name: "Notes", text: "03/04/2026-".repeat(3000) + " " + "1/2/".repeat(8000) + " " + "12-".repeat(12000) }], null, { dateOrder: "" });
+  assert.ok(Date.now() - started < 3000);
+});
