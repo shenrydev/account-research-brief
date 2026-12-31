@@ -31,7 +31,7 @@ const escapes = [
   ["a script tag", "<script>alert(1)</script>", "&lt;script&gt;alert(1)&lt;/script&gt;"],
   ["a web address", "see https://bad.example/x", "see https\\://bad.example/x"],
   ["a bare www address", "www.bad.example", "www\\.bad.example"],
-  ["a mail address scheme", "mailto:a@b.example", "mailto\\:a@b.example"],
+  ["a mail address scheme", "mailto:a@b.example", "mailto\\:a@<!-- -->b.example"],
   ["a leading dash", "- item", "\\- item"],
   ["a leading plus", "+ item", "\\+ item"],
   ["a leading equals", "=SUM(A1)", "\\=SUM(A1)"],

@@ -420,7 +420,7 @@ test("at most twenty-four dates are kept", () => {
 
 test("a source with no text is skipped, and positions still match the page", () => {
   const found = Extract.extract([{ name: "A", text: "  " }, { name: "B", text: "They are hiring." }]);
-  assert.deepEqual(found.sources, [{ index: 1, name: "B", chars: 16, sentences: 1 }]);
+  assert.deepEqual(found.sources, [{ index: 1, name: "B", chars: 16, sentences: 1, date: "" }]);
 });
 
 test("no sources, or sources of the wrong shape, give an empty result and no error", () => {

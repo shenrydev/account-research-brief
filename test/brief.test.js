@@ -152,7 +152,7 @@ test("the brief carries the account name, the offer and each source with its len
   const brief = rules("They are hiring.");
   assert.equal(brief.account, "Vellacourt Tools");
   assert.deepEqual(brief.offer, { sell: "Shelving", buyers: "Warehouse managers" });
-  assert.deepEqual(brief.sources, [{ name: "Notes", chars: 16 }]);
+  assert.deepEqual(brief.sources, [{ name: "Notes", chars: 16, date: "" }]);
 });
 
 test("a missing account or offer becomes empty text, not an error", () => {

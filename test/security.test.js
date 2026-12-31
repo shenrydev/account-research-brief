@@ -352,6 +352,84 @@ test("the quote check compares plain text on whole words and ignores only capita
   assert.match(verify, /var MIN_CHARS = 8;/);
 });
 
+// ---- Several accounts, source dates and the shorter shapes ----
+
+test("the AI request is built from the open account alone, and a batch never sends more than one", () => {
+  const app = read("app.js");
+  const builder = app.slice(app.indexOf("function buildPlan()"), app.indexOf("function invalidatePreview()"));
+  // The list of accounts, the number of days and the way to read dates are not in reach of what is sent.
+  assert.doesNotMatch(builder, /accounts|staleDays|date-order|readOptions|allBriefs|briefOf/);
+  assert.equal(app.match(/Net\.run\(/g).length, 1);
+  assert.equal(app.match(/Ai\.buildBody\(/g).length, 1);
+  assert.equal(app.match(/Ai\.buildRequest\(/g).length, 2);
+  // No loop sends: the sender is called once, from the press of Send.
+  const sender = app.slice(app.indexOf("function sendPlan()"), app.indexOf("function resetAi()"));
+  assert.doesNotMatch(sender, /forEach|for \(|while \(|accounts/);
+  assert.equal(app.match(/sendPlan/g).length, 2);
+  assert.match(app, /byId\("ai-send"\)\.addEventListener\("click", sendPlan\);/);
+});
+
+test("an account cannot be switched, added or removed while its request is out", () => {
+  const app = read("app.js");
+  assert.match(app, /if \(sending \|\| !\(index >= 0 && index < accounts\.length\)\) return;/);
+  assert.match(app, /if \(\/\^\\d\$\/\.test\(picked\)\) switchAccount\(Number\(picked\)\);/);
+  assert.match(app, /if \(sending \|\| accounts\.length >= Extract\.LIMITS\.accounts\) return;/);
+  assert.match(app, /byId\("remove-account"\)\.addEventListener\("click", function \(\) \{\s*if \(sending\) return;/);
+  assert.deepEqual(app.match(/\bsending = [^;]+;/g), ["sending = false;", "sending = running;"]);
+});
+
+test("switching account removes the preview, so Send always needs a fresh one for the account shown", () => {
+  const app = read("app.js");
+  const switcher = app.slice(app.indexOf("function switchAccount("), app.indexOf("// ---- The source boxes"));
+  assert.match(switcher, /openAccount\(index\);\s*invalidatePreview\(\);/);
+  assert.match(app, /if \(active \|\| previewPlan === null\) return;/);
+});
+
+test("the date of a source, the number of days and the way to read dates are never sent", () => {
+  const ai = read("ai.js").replace(/\/\/.*$/gm, "");
+  assert.doesNotMatch(ai, /\.date\b|stale|dateOrder|accounts\b/);
+  assert.match(read("ai.js"), /fields\.push\(\{ name: name === "" \? "Source " \+ \(i \+ 1\) : name, text: text \}\);/);
+  const app = read("app.js");
+  // The dates are kept beside the plan and used in one place, after the reply is checked.
+  assert.deepEqual(app.match(/plan\.dates/g), ["plan.dates"]);
+  assert.match(app, /Brief\.setDates\(aiBrief, plan\.dates\);/);
+  assert.doesNotMatch(read("net.js"), /\bdates?\b|stale|\baccounts?\b/i);
+});
+
+test("the date field is the browser's own, and what it holds is checked before it is used", () => {
+  const app = read("app.js");
+  assert.match(app, /date\.type = "date";/);
+  assert.match(app, /date\.value = Extract\.cleanDay\(sources\[index\]\.date\);/);
+  assert.match(app, /sources\[index\]\.date = Extract\.cleanDay\(date\.value\);/);
+  assert.match(read("extract.js"), /date: cleanDay\(own\(item, "date"\) \? item\.date : ""\),/);
+});
+
+test("there is no built-in number of days: the box starts empty and the code holds no default", () => {
+  const field = html.match(/<input id="stale-days"[^>]*>/)[0];
+  assert.doesNotMatch(field, /\svalue=|placeholder=/);
+  assert.match(read("app.js"), /var staleDays = "";/);
+  assert.match(read("brief.js"), /if \(text === ""\) return \{ ok: true, days: null \};/);
+  assert.match(html.replace(/\s+/g, " "), /There is no built-in number\. Leave it empty and nothing is flagged\./);
+  // The way to read dates starts on "not chosen".
+  assert.match(html, /<select id="date-order"[^>]*>\s*<option value="">Not chosen: mark it as ambiguous<\/option>/);
+});
+
+test("the shorter shapes and the batch file are built from briefs alone, and never given the key", () => {
+  const app = read("app.js");
+  assert.deepEqual(app.match(/Report\.build\([^;]*?\)\)/g), [
+    'Report.build("note", shownBrief())',
+    'Report.build("note", shownBrief())',
+    'Report.build("plan", shownBrief())',
+    'Report.build("plan", shownBrief())',
+  ]);
+  assert.deepEqual(app.match(/Report\.buildBatch\([^;]*?\)\)/g), ["Report.buildBatch(shape, allBriefs())"]);
+  // Neither shape reads what an AI brief showed apart, beyond counting it.
+  const report = read("report.js");
+  const shapes = report.slice(report.indexOf("function buildCrmNote("), report.indexOf("// ---- The three shapes"));
+  assert.doesNotMatch(shapes, /unverified/);
+  assert.equal(report.match(/brief\.unverified\.items\.length/g).length, 2);
+});
+
 // ---- Nothing is kept, and nothing is read from the address ----
 
 test("the page never reads or writes its own address, so pasted text cannot end up in a link", () => {
@@ -377,6 +455,8 @@ test("text is only ever placed on the page as plain text, by one helper", () => 
 test("the only attributes a script sets are a fixed, harmless two", () => {
   const names = [...read("app.js").matchAll(/setAttribute\(\s*"([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(names.sort(), ["for", "for", "readonly"]);
+  // The date field's limits are set as properties, from text written in the code.
+  assert.match(read("app.js"), /date\.min = "1900-01-01";\s*date\.max = "2100-12-31";/);
   assert.doesNotMatch(read("app.js"), /setAttribute\(\s*[^"]/);
   for (const name of scripts.filter((item) => item !== "app.js")) assert.doesNotMatch(read(name), /setAttribute/, name);
 });
@@ -390,7 +470,7 @@ test("the only elements a script makes are a fixed, harmless few, and one link f
   assert.equal(app.match(/make\("a"/g).length, 1);
 });
 
-test("the only link a script makes is to a file it just built, saved under one of three fixed names", () => {
+test("the only link a script makes is to a file it just built, saved under one of eight fixed names", () => {
   const app = read("app.js");
   assert.deepEqual(app.match(/\.href = [^;]+;/g), [".href = url;"]);
   assert.match(app, /var url = URL\.createObjectURL\(blob\);/);
@@ -401,8 +481,28 @@ test("the only link a script makes is to a file it just built, saved under one o
   assert.match(read("profile.js"), /var FILE_NAME = "account-research-brief-profile\.json";/);
   assert.match(app, /var BRIEF_NAME = Compare\.FILE_NAME;/);
   assert.match(read("compare.js"), /var FILE_NAME = "account-research-brief-saved\.json";/);
-  // The helper, and one call for each of the three files. All three names are constants.
-  assert.equal(app.match(/saveFile\(/g).length, 4);
+  // The helper, and one call for each kind of file: the brief, the profile, the brief
+  // file, the CRM note, the account plan and the one file for a batch. Every name is a constant.
+  assert.equal(app.match(/saveFile\(/g).length, 7);
+  assert.match(app, /var NOTE_NAME = Report\.SHAPES\.note\.file;/);
+  assert.match(app, /var PLAN_NAME = Report\.SHAPES\.plan\.file;/);
+  assert.match(app, /saveFile\(Report\.build\("note", shownBrief\(\)\), Report\.SHAPES\.note\.type, NOTE_NAME, /);
+  assert.match(app, /saveFile\(Report\.build\("plan", shownBrief\(\)\), Report\.SHAPES\.plan\.type, PLAN_NAME, /);
+  // The batch file takes its name from a frozen list in report.js, looked up by a fixed name.
+  assert.match(app, /var known = Object\.prototype\.hasOwnProperty\.call\(Report\.SHAPES, shape\) \? Report\.SHAPES\[shape\] : Report\.SHAPES\.brief;\s*saveFile\(Report\.buildBatch\(shape, allBriefs\(\)\), known\.type, known\.batchFile, /);
+  const Report = require("../report.js");
+  assert.ok(Object.isFrozen(Report.SHAPES));
+  Object.keys(Report.SHAPES).forEach((name) => assert.ok(Object.isFrozen(Report.SHAPES[name]), name));
+  assert.deepEqual(
+    Object.keys(Report.SHAPES).map((name) => [name, Report.SHAPES[name].file, Report.SHAPES[name].batchFile]),
+    [
+      ["brief", "account-research-brief.md", "account-research-briefs.md"],
+      ["note", "account-research-crm-note.txt", "account-research-crm-notes.txt"],
+      ["plan", "account-research-account-plan.md", "account-research-account-plans.md"],
+    ]
+  );
+  // The words inside a name are written in the code, never built from text.
+  assert.equal(read("report.js").match(/"account-research-[a-z-]+\.(md|txt)"/g).length, 6);
   assert.match(app, /saveFile\(Compare\.toText\(shownBrief\(\), today\(\)\), "application\/json", BRIEF_NAME, /);
   assert.equal(app.match(/new Blob\(/g).length, 1);
   assert.match(app, /link\.download = fileName;/);
@@ -520,6 +620,7 @@ test("the list of files in the project is pinned", () => {
     "test/ai.test.js",
     "test/brief.test.js",
     "test/compare.test.js",
+    "test/dates.test.js",
     "test/extract.test.js",
     "test/net.test.js",
     "test/page.test.js",
@@ -527,6 +628,7 @@ test("the list of files in the project is pinned", () => {
     "test/report.test.js",
     "test/sample.test.js",
     "test/security.test.js",
+    "test/shapes.test.js",
     "test/verify.test.js",
     "verify.js",
   ]);
@@ -585,6 +687,8 @@ test("the example is made up: an example web address, a reserved phone number an
   assert.match(sample, /made-up example/);
   assert.deepEqual(sample.match(/[a-z0-9-]+\.(?:com|net|org|io|co|ai|example)\b/g), ["brindlemoor.example"]);
   assert.deepEqual(sample.match(/\d{3}-\d{4}/g), ["555-0142"]);
+  // Both companies say so in their names.
+  assert.equal(sample.match(/\(made-up example\)"/g).length, 2);
 });
 
 test("the styles set no fixed width that could push a narrow screen sideways, and load nothing", () => {
@@ -595,10 +699,10 @@ test("the styles set no fixed width that could push a narrow screen sideways, an
 
 test("every control on the page has a label, and every button has words on it", () => {
   const ids = [...html.matchAll(/<(?:input|select|textarea)\b[^>]*\sid="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(ids, ["account", "sell", "buyers", "signal-words", "profile-file", "brief-view", "copy-text", "compare-file", "provider", "model", "api-key", "ai-preview-body"]);
+  assert.deepEqual(ids, ["account-pick", "account", "stale-days", "date-order", "sell", "buyers", "signal-words", "profile-file", "batch-shape", "brief-view", "copy-text", "compare-file", "provider", "model", "api-key", "ai-preview-body"]);
   ids.forEach((id) => assert.match(html, new RegExp(`<label for="${id}"`), `${id} has no label`));
   const buttons = [...html.matchAll(/<button\b[^>]*>([^<]*)<\/button>/g)];
-  assert.equal(buttons.length, 14);
+  assert.equal(buttons.length, 22);
   buttons.forEach((m) => {
     assert.ok(m[1].trim().length > 3, m[0]);
     assert.match(m[0], /type="button"/);
@@ -610,7 +714,8 @@ test("every control a script adds gets a label too", () => {
   assert.match(app, /box\.appendChild\(field\("Name of source " \+ number/);
   assert.match(app, /box\.appendChild\(field\("Text of source " \+ number, text, "source-text-" \+ number\)\);/);
   assert.match(app, /label\.setAttribute\("for", id\);\s*var box = make\("input"\);\s*box\.type = "checkbox";\s*box\.id = id;/);
-  assert.equal(app.match(/make\("(input|textarea)"\)/g).length, 3);
+  assert.match(app, /box\.appendChild\(field\("Date of source " \+ number \+ " \(optional\), the day it was written or copied", date, "source-date-" \+ number\)\);/);
+  assert.equal(app.match(/make\("(input|textarea)"\)/g).length, 4);
   assert.equal(app.match(/remove\.type = "button";/g).length, 1);
 });
 
@@ -701,8 +806,60 @@ test("the page and the docs say what a brief file holds, and the README gives th
   scripts.concat(["index.html"]).forEach((name) => assert.ok(security.includes("`" + name + "`"), name));
 });
 
-test("the version is 0.2.0", () => {
-  assert.equal(JSON.parse(read("package.json")).version, "0.2.0");
+test("the README gives the figures the tests check for old sources, the two shapes and the batch file", () => {
+  const readme = read("README.md");
+  // Each of these is checked against the code in test/dates.test.js, test/shapes.test.js or test/page.test.js.
+  assert.match(readme, /Older than 180 days: Rep notes \(dated 2026-03-03, 303 days old\); CRM row \(dated 2026-03-03, 303 days old\); Press release \(dated 2026-02-10, 324 days old\)\./);
+  assert.match(readme, /the note is 2,150 characters on 28 lines and holds 5 of the 10 signals, all 3 people, 8 of the 12 numbers and all 6 dates/);
+  assert.match(readme, /the plan is 4,201 characters on 94 lines/);
+  assert.match(readme, /the one file of full briefs is 7,947 characters/);
+  assert.match(readme, /The same batch as CRM notes is 4,024 characters, and as account plans 7,109\./);
+  assert.match(readme, /with 2 sources and 412 characters of text\. The rules find 6 signals, 1 person, 2 numbers and 5 dates in it, and 2 of those dates could be read two ways\./);
+  assert.match(readme, /09\/12\/2026, ambiguous: 9 December 2026 or 12 September 2026\n28\/02\/2027, which can only be 28 February 2027\n06\/05\/2026, ambiguous: 6 May 2026 or 5 June 2026/);
+  assert.match(readme, /1\. Brindlemoor Cold Chain \(made-up example\): rules-only brief, 4 sources, 3 older than 180 days\n2\. Quillhaven Print Works \(made-up example\): rules-only brief, 2 sources, 1 older than 180 days/);
+  const Report = require("../report.js");
+  const L = Report.SHAPE_LIMITS;
+  assert.deepEqual([L.noteAbout, L.noteSignals, L.notePeople, L.noteFacts, L.noteList], [2, 5, 5, 8, 3]);
+  assert.deepEqual([L.planAbout, L.planSignals, L.planPeople, L.planFacts, L.planList], [3, 10, 8, 12, 6]);
+  assert.match(readme, /up to 2 lines on what the company does/);
+  assert.match(readme, /up to 5 people, 8 numbers and 8 dates/);
+  assert.match(readme, /up to 3 gaps/);
+  assert.match(readme, /up to 3 lines on what the company does, and up to 12 numbers/);
+  assert.match(readme, /up to 10 signals/);
+  assert.match(readme, /up to 8 people/);
+  const flat = html.replace(/\s+/g, " ");
+  assert.match(flat, /up to 2 lines on what the company does, up to 5 signals \(the first of each group, in the order of the brief\), up to 5 people, up to 8 numbers and 8 dates, and up to 3 gaps\./);
+});
+
+test("the page and the docs say the AI brief is for one account at a time, and that nothing about dates is sent", () => {
+  const flat = html.replace(/\s+/g, " ");
+  assert.match(flat, /With several accounts in a batch, the AI brief is made for the account picked in step 1 and no other\. Each account needs its own preview and its own press of Send\. The dates you give your sources, the number of days and the way to read dates are not sent\./);
+  assert.match(flat, /Up to 5 accounts in one batch\. The AI brief is made for one account at a time\. Printing prints the brief that is shown, not the whole batch\./);
+  const readme = read("README.md");
+  assert.match(readme, /There is no "send all"\. Each account needs its own preview and its own press of Send, and switching account removes the preview\./);
+  assert.match(readme, /There is no built-in number and no suggested one\. With the box empty, nothing is flagged\./);
+  assert.match(readme, /Up to 5 accounts in one batch, each with up to 6 sources of 20,000 characters\./);
+  const security = read("SECURITY.md");
+  assert.match(security, /There is no way to send a batch: each account needs its own preview and its own press of Send/);
+  assert.match(security, /Each of the eight downloads has its own fixed file name/);
+  assert.match(security, /A date written as numbers is never guessed\./);
+  assert.match(read("CONTRIBUTING.md"), /Do not add a way to send a batch\./);
+  const Brief = require("../brief.js");
+  assert.equal(Brief.MAX_LIMIT, 36500);
+  assert.match(readme, /A number of days from 0 to 36,500\./);
+});
+
+test("the page says a date written as numbers is never guessed, and that a source with no date is never called old", () => {
+  const flat = html.replace(/\s+/g, " ");
+  assert.match(flat, /The page never guesses\. Until you choose, a date that could be read two ways is shown with both readings\./);
+  assert.match(flat, /If both are, the page shows both and marks the date ambiguous until you choose day first or month first\./);
+  assert.match(flat, /A source with no date is never called old or fresh: the brief says its age is not known\./);
+  assert.match(flat, /A date written as numbers needs a four digit year, so 03\/04\/26 is not found\./);
+  assert.doesNotMatch(flat, /dates written as 03\/04\/2026, are not found/);
+});
+
+test("the version is 0.3.0", () => {
+  assert.equal(JSON.parse(read("package.json")).version, "0.3.0");
 });
 
 test("the page says what a profile file holds", () => {

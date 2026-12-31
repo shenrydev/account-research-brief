@@ -44,6 +44,21 @@ const good = {
 const anthropicOk = (value) => ({ status: 200, body: JSON.stringify({ content: [{ type: "text", text: JSON.stringify(value) }], stop_reason: "end_turn" }) });
 const openaiOk = (value) => ({ status: 200, body: JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(value) } }] }) });
 
+// The day the stand-in page believes it is, so that ages do not move.
+const TODAY = "2026-12-31";
+class FixedDate extends Date {
+  constructor(...args) {
+    if (args.length === 0) super(2026, 11, 31, 12);
+    else super(...args);
+  }
+}
+
+// The example brief as the page shows it on that day, with nothing typed
+// into "flag sources older than".
+function exampleBrief(limit) {
+  return Brief.stamp(Brief.fromRules({ account: Sample.ACCOUNT, offer: Sample.OFFER }, Extract.extract(Sample.SOURCES)), TODAY, limit || "");
+}
+
 // A stand-in for the page, with just enough of the DOM to run the scripts.
 // It records every element made, every attribute set and every request.
 // It has no address bar at all: a script that tried to read one would fail.
@@ -139,6 +154,7 @@ function openPage(answer, noClipboard) {
       return timer;
     },
     clearTimeout,
+    Date: FixedDate,
     AbortController,
     Promise,
     Blob: function (parts) {
@@ -288,7 +304,7 @@ test("the example brief shows the six sections with the figures the example test
   assert.equal(page.get("results-empty").hidden, true);
   assert.equal(page.text("brief-account"), Sample.ACCOUNT);
   assert.equal(page.text("brief-note"), Brief.RULES_NOTE);
-  assert.match(page.text("brief-sources"), /^From 4 sources: Rep notes \(430 characters\); CRM row \(266 characters\)/);
+  assert.match(page.text("brief-sources"), /^From 4 sources: Rep notes \(430 characters, dated 2026-03-03, 303 days old\); CRM row \(266 characters, dated 2026-03-03, 303 days old\); Company site, About page \(270 characters, no date given\)/);
   assert.deepEqual(page.get("brief-sections").children.map((node) => node.id), ["section-company", "section-signals", "section-priorities", "section-people", "section-questions", "section-gaps"]);
   assert.equal(page.items("section-company").length, 4);
   assert.equal(page.items("section-signals").length, 10);
@@ -478,7 +494,7 @@ test("text written to steer a model changes nothing in the rules-only brief", ()
 test("Copy as Markdown copies the brief that is shown", () => {
   const page = withExample();
   page.click("copy-md");
-  assert.deepEqual(page.copied, [Report.buildMarkdown(Brief.fromRules({ account: Sample.ACCOUNT, offer: Sample.OFFER }, Extract.extract(Sample.SOURCES)))]);
+  assert.deepEqual(page.copied, [Report.buildMarkdown(exampleBrief())]);
   assert.equal(page.text("copy-status"), "Brief copied as Markdown.");
 });
 
@@ -583,7 +599,7 @@ test("Download brief file saves what the brief shows under one fixed name, with 
   const saved = JSON.parse(file.text);
   assert.equal(saved.format, Compare.FORMAT);
   assert.match(saved.brief.saved, /^\d{4}-\d{2}-\d{2}$/);
-  assert.equal(saved.brief.saved.slice(0, 4), String(new Date().getFullYear()));
+  assert.equal(saved.brief.saved, TODAY);
   assert.equal(saved.brief.account, Sample.ACCOUNT);
   assert.deepEqual(saved.brief.sections.map((part) => part.items.length), [4, 10, 0, 3, 0, 2]);
   assert.match(page.text("brief-file-status"), /^Brief file downloaded\./);
@@ -1216,4 +1232,611 @@ test("the scripts run with no address bar, no storage and no cookie to reach for
   const page = withExample();
   assert.equal(page.get("results-body").hidden, false);
   for (const name of scripts) assert.doesNotMatch(read(name), /\blocation\b|localStorage|sessionStorage|document\.cookie|indexedDB/, name);
+});
+
+// ---- The date of a source, and old sources ----
+
+const options = (page, id) => page.get(id).children.map((node) => node.text);
+const lines = (page, id) => page.get(id).children.map((node) => node.text);
+const second = (limit, order) =>
+  Brief.stamp(Brief.fromRules({ account: Sample.SECOND.ACCOUNT, offer: Sample.OFFER }, Extract.extract(Sample.SECOND.SOURCES, null, { dateOrder: order || "" })), TODAY, limit || "");
+// The example with two accounts.
+function withBatch(answer) {
+  const page = openPage(answer);
+  page.click("load-batch");
+  return page;
+}
+
+test("a fresh page has one account, no date on a source, no number of days and no chosen way to read dates", () => {
+  const page = openPage();
+  assert.deepEqual(options(page, "account-pick"), ["Account 1 (no name yet)"]);
+  assert.equal(page.get("batch").hidden, true);
+  assert.equal(page.get("brief-which").hidden, true);
+  assert.equal(page.get("ai-account").hidden, true);
+  assert.deepEqual([page.get("source-date-1").value, page.get("source-date-2").value], ["", ""]);
+  assert.equal(page.get("source-date-1").type, "date");
+  assert.equal(page.get("stale-days").value, "");
+  assert.equal(page.get("date-order").value, "");
+  assert.equal(page.get("stale-error").hidden, true);
+});
+
+test("the example gives three of its four sources a date, and the brief says how old each is", () => {
+  const page = withExample();
+  assert.deepEqual([1, 2, 3, 4].map((n) => page.get("source-date-" + n).value), ["2026-03-03", "2026-03-03", "", "2026-02-10"]);
+  assert.equal(
+    page.text("brief-sources"),
+    "From 4 sources: Rep notes (430 characters, dated 2026-03-03, 303 days old); CRM row (266 characters, dated 2026-03-03, 303 days old); Company site, About page (270 characters, no date given); Press release (343 characters, dated 2026-02-10, 324 days old)."
+  );
+  // Nothing was typed into the number of days, so nothing is flagged.
+  assert.deepEqual(lines(page, "brief-stale"), []);
+});
+
+test("with no date on any source and no number of days, the list of sources reads as it always did", () => {
+  const page = openPage();
+  page.type("source-text-1", "They are hiring.");
+  assert.equal(page.text("brief-sources"), "From 1 source: Notes (16 characters).");
+  assert.deepEqual(lines(page, "brief-stale"), []);
+});
+
+test("typing a number of days flags the sources older than that, in red, and names the one with no date", () => {
+  const page = withExample();
+  page.type("stale-days", "180");
+  assert.deepEqual(lines(page, "brief-stale"), [
+    "Older than 180 days: Rep notes (dated 2026-03-03, 303 days old); CRM row (dated 2026-03-03, 303 days old); Press release (dated 2026-02-10, 324 days old).",
+    "No date given, so the age is not known: Company site, About page.",
+  ]);
+  assert.deepEqual(page.get("brief-stale").children.map((node) => node.className), ["help warn", "help"]);
+  page.type("stale-days", "310");
+  assert.equal(lines(page, "brief-stale")[0], "Older than 310 days: Press release (dated 2026-02-10, 324 days old).");
+  page.type("stale-days", "400");
+  assert.equal(lines(page, "brief-stale")[0], "No dated source is older than 400 days.");
+  page.type("stale-days", "");
+  assert.deepEqual(lines(page, "brief-stale"), []);
+});
+
+for (const typed of ["abc", "-5", "1.5", "99999", "30 days", "<script>alert(1)</script>"]) {
+  test(`a number of days that cannot be read (${typed}) flags nothing and says what to type`, () => {
+    const page = withExample();
+    page.type("stale-days", "180");
+    page.type("stale-days", typed);
+    assert.equal(page.get("stale-error").hidden, false);
+    assert.equal(page.text("stale-error"), "Type a whole number of days from 0 to 36,500, or leave it empty. Nothing is flagged until then.");
+    assert.deepEqual(lines(page, "brief-stale"), []);
+    assert.doesNotMatch(page.text("stale-error"), /script|abc/);
+    page.type("stale-days", "200");
+    assert.equal(page.get("stale-error").hidden, true);
+    assert.equal(lines(page, "brief-stale").length, 2);
+  });
+}
+
+test("a date typed for a source shows in the brief at once, and the Markdown says the same", () => {
+  const page = openPage();
+  page.type("source-text-1", "They are hiring.");
+  page.type("source-date-1", "2026-12-01");
+  page.type("stale-days", "10");
+  assert.equal(page.text("brief-sources"), "From 1 source: Notes (16 characters, dated 2026-12-01, 30 days old).");
+  assert.deepEqual(lines(page, "brief-stale"), ["Older than 10 days: Notes (dated 2026-12-01, 30 days old)."]);
+  page.click("copy-md");
+  assert.match(page.copied[0], /\*\*Sources:\*\* Notes \(16 characters, dated 2026-12-01, 30 days old\)\n\n\*\*Older than 10 days:\*\* Notes \(dated 2026-12-01, 30 days old\)\n/);
+});
+
+for (const value of ["<img src=x onerror=alert(1)>", "2026-02-30", "03/04/2026", "javascript:alert(1)", "2026-12-01\n<b>"]) {
+  test(`a date field made to hold something that is no day (${JSON.stringify(value)}) is read as no date`, () => {
+    const page = openPage();
+    page.type("source-text-1", "They are hiring.");
+    page.type("source-date-1", value);
+    page.type("stale-days", "1");
+    assert.equal(page.text("brief-sources"), "From 1 source: Notes (16 characters, no date given).");
+    page.click("copy-md");
+    assert.doesNotMatch(page.copied[0], /img|javascript|2026-02-30|03\/04/);
+  });
+}
+
+test("a source keeps its date when another source is removed", () => {
+  const page = withExample();
+  page.click("remove-source-1");
+  assert.deepEqual([1, 2, 3].map((n) => page.get("source-date-" + n).value), ["2026-03-03", "", "2026-02-10"]);
+  assert.match(page.text("brief-sources"), /^From 3 sources: CRM row \(266 characters, dated 2026-03-03, 303 days old\); Company site/);
+});
+
+// ---- Dates written as numbers ----
+
+test("a date that could be read two ways is shown with both readings until the user chooses", () => {
+  const page = openPage();
+  page.type("source-text-1", "Renewal due 03/04/2026. Signed on 25/04/2026.");
+  assert.match(page.text("section-signals"), /Dates: 03\/04\/2026, ambiguous: 3 April 2026 or 4 March 2026 \(Notes\); 25\/04\/2026, which can only be 25 April 2026 \(Notes\)/);
+  assert.match(page.text("section-signals"), /1 date is written as two numbers and a year and could be read two ways\. It is marked ambiguous, not guessed\./);
+  page.choose("date-order", "dmy");
+  assert.match(page.text("section-signals"), /Dates: 03\/04\/2026, read day first as 3 April 2026 \(Notes\); 25\/04\/2026, which can only be 25 April 2026 \(Notes\)/);
+  assert.doesNotMatch(page.text("section-signals"), /ambiguous/);
+  page.choose("date-order", "mdy");
+  assert.match(page.text("section-signals"), /Dates: 03\/04\/2026, read month first as 4 March 2026 \(Notes\)/);
+  page.choose("date-order", "");
+  assert.match(page.text("section-signals"), /03\/04\/2026, ambiguous: 3 April 2026 or 4 March 2026/);
+});
+
+test("a choice that is not one of the two is treated as not chosen", () => {
+  const page = openPage();
+  page.type("source-text-1", "Renewal due 03/04/2026.");
+  page.choose("date-order", "ymd<script>");
+  assert.match(page.text("section-signals"), /03\/04\/2026, ambiguous: 3 April 2026 or 4 March 2026/);
+});
+
+// ---- Several accounts in one batch ----
+
+test("the batch example loads two accounts, each with its own sources, and lists them above the brief", () => {
+  const page = withBatch();
+  assert.deepEqual(options(page, "account-pick"), ["Account 1: Brindlemoor Cold Chain (made-up example)", "Account 2: Quillhaven Print Works (made-up example)"]);
+  assert.equal(page.get("account-pick").value, "0");
+  assert.equal(page.get("batch").hidden, false);
+  assert.deepEqual(lines(page, "batch-list"), [
+    "Account 1: Brindlemoor Cold Chain (made-up example). Rules-only brief from 4 sources. 1 source has no date. Shown below.",
+    "Account 2: Quillhaven Print Works (made-up example). Rules-only brief from 2 sources.",
+  ]);
+  assert.equal(page.text("brief-which"), "Account 1 of 2 in this batch.");
+  assert.equal(page.get("sources").children.length, 4);
+  assert.match(page.text("load-status"), /^Batch example loaded: 2 accounts\. The companies, the people and every number in them are made up\.$/);
+  assert.deepEqual(page.requests, []);
+});
+
+test("picking the other account shows its name, its sources and its brief, with the figures the README gives", () => {
+  const page = withBatch();
+  page.choose("account-pick", "1");
+  assert.equal(page.get("account").value, Sample.SECOND.ACCOUNT);
+  assert.equal(page.get("sources").children.length, 2);
+  assert.deepEqual([page.get("source-name-1").value, page.get("source-date-1").value, page.get("source-date-2").value], ["Call notes", "2026-12-10", "2026-06-15"]);
+  assert.equal(page.text("brief-account"), Sample.SECOND.ACCOUNT);
+  assert.equal(page.text("brief-which"), "Account 2 of 2 in this batch.");
+  assert.equal(page.text("brief-sources"), "From 2 sources: Call notes (244 characters, dated 2026-12-10, 21 days old); Trade article (168 characters, dated 2026-06-15, 199 days old).");
+  assert.deepEqual(["section-company", "section-signals", "section-people", "section-gaps"].map((id) => page.items(id).length), [1, 6, 1, 4]);
+  assert.match(page.text("section-signals"), /2 dates are written as two numbers and a year and could be read two ways\./);
+  assert.match(lines(page, "batch-list")[1], /Shown below\.$/);
+  page.choose("account-pick", "0");
+  assert.equal(page.text("brief-account"), Sample.ACCOUNT);
+  assert.deepEqual(["section-company", "section-signals", "section-people", "section-gaps"].map((id) => page.items(id).length), [4, 10, 3, 2]);
+});
+
+test("the number of days applies to every account in the batch, and the list above the brief counts the old sources", () => {
+  const page = withBatch();
+  page.type("stale-days", "180");
+  assert.deepEqual(lines(page, "batch-list"), [
+    "Account 1: Brindlemoor Cold Chain (made-up example). Rules-only brief from 4 sources. 3 sources older than 180 days. 1 source has no date. Shown below.",
+    "Account 2: Quillhaven Print Works (made-up example). Rules-only brief from 2 sources. 1 source older than 180 days.",
+  ]);
+  page.choose("account-pick", "1");
+  assert.deepEqual(lines(page, "brief-stale"), ["Older than 180 days: Trade article (dated 2026-06-15, 199 days old)."]);
+});
+
+test("what is typed into one account stays in that account", () => {
+  const page = withBatch();
+  page.click("copy-md");
+  page.choose("account-pick", "1");
+  page.type("source-text-1", "They are hiring 40 press operators in Duluth.");
+  page.type("account", "Renamed Print Works");
+  page.type("source-date-1", "2026-12-25");
+  assert.equal(options(page, "account-pick")[1], "Account 2: Renamed Print Works");
+  page.choose("account-pick", "0");
+  assert.equal(page.get("account").value, Sample.ACCOUNT);
+  assert.equal(page.get("source-text-1").value, Sample.SOURCES[0].text);
+  page.click("copy-md");
+  assert.equal(page.copied[1], page.copied[0]);
+  assert.doesNotMatch(page.copied[1], /press operators|Renamed/);
+  page.choose("account-pick", "1");
+  assert.equal(page.get("source-text-1").value, "They are hiring 40 press operators in Duluth.");
+  assert.equal(page.get("source-date-1").value, "2026-12-25");
+  assert.equal(page.get("account").value, "Renamed Print Works");
+});
+
+test("accounts can be added up to five, each starting with two empty sources, and no further", () => {
+  const page = openPage();
+  page.type("source-text-1", "They are hiring.");
+  for (let i = 2; i <= 5; i++) {
+    page.click("add-account");
+    assert.equal(options(page, "account-pick").length, i);
+    assert.equal(page.get("account-pick").value, String(i - 1));
+    assert.equal(page.get("sources").children.length, 2);
+    assert.equal(page.get("source-text-1").value, "");
+    assert.equal(page.get("account").value, "");
+  }
+  assert.equal(Extract.LIMITS.accounts, 5);
+  assert.equal(page.get("add-account").disabled, true);
+  page.get("add-account").fire("click");
+  assert.equal(options(page, "account-pick").length, 5);
+  assert.match(html.replace(/\s+/g, " "), /Up to 5 accounts in one batch\. Each account has its own name, its own sources and its own brief\./);
+  assert.equal(page.text("account-status"), "Account 5 added. It has its own sources.");
+  assert.equal(lines(page, "batch-list")[4], "Account 5 (no name yet). Nothing pasted yet. Shown below.");
+});
+
+test("removing an account takes its sources with it and leaves the others as they were", () => {
+  const page = withBatch();
+  page.click("remove-account");
+  assert.deepEqual(options(page, "account-pick"), ["Account 1: Quillhaven Print Works (made-up example)"]);
+  assert.equal(page.get("account").value, Sample.SECOND.ACCOUNT);
+  assert.equal(page.get("sources").children.length, 2);
+  assert.equal(page.get("batch").hidden, true);
+  assert.doesNotMatch(page.text("results"), /Brindlemoor|Vasska/);
+  assert.equal(page.get("add-account").disabled, false);
+});
+
+test("removing the last account in the list opens the one before it, and removing the only account clears it", () => {
+  const page = withBatch();
+  page.choose("account-pick", "1");
+  page.click("remove-account");
+  assert.equal(page.get("account").value, Sample.ACCOUNT);
+  assert.equal(page.get("account-pick").value, "0");
+  page.click("remove-account");
+  assert.deepEqual(options(page, "account-pick"), ["Account 1 (no name yet)"]);
+  assert.equal(page.get("account").value, "");
+  assert.equal(page.get("sources").children.length, 2);
+  assert.equal(page.get("results-body").hidden, true);
+});
+
+for (const value of ["7", "-1", "abc", "1.5", "__proto__", ""]) {
+  test(`a pick that names no account in the batch (${JSON.stringify(value)}) changes nothing`, () => {
+    const page = withBatch();
+    page.get("account-pick").value = value;
+    page.get("account-pick").fire("change");
+    assert.equal(page.get("account").value, Sample.ACCOUNT);
+    assert.equal(page.text("brief-account"), Sample.ACCOUNT);
+    assert.equal(options(page, "account-pick").length, 2);
+  });
+}
+
+test("one file for the batch holds every account's brief, under one fixed name, and makes no request", () => {
+  const page = withBatch();
+  page.type("stale-days", "180");
+  page.click("download-batch");
+  assert.equal(page.downloads.length, 1);
+  assert.equal(page.downloads[0].name, "account-research-briefs.md");
+  assert.equal(page.downloads[0].text, Report.buildBatch("brief", [exampleBrief("180"), second("180")]));
+  assert.equal(page.downloads[0].text.length, 7947);
+  assert.equal(page.text("batch-status"), "One file downloaded with 2 accounts.");
+  assert.deepEqual(page.requests, []);
+});
+
+test("the one file can hold CRM notes or account plans instead, each under its own fixed name", () => {
+  const page = withBatch();
+  page.type("stale-days", "180");
+  page.choose("batch-shape", "note");
+  page.click("download-batch");
+  page.choose("batch-shape", "plan");
+  page.click("download-batch");
+  assert.deepEqual(page.downloads.map((file) => file.name), ["account-research-crm-notes.txt", "account-research-account-plans.md"]);
+  assert.equal(page.downloads[0].text, Report.buildBatch("note", [exampleBrief("180"), second("180")]));
+  assert.equal(page.downloads[1].text, Report.buildBatch("plan", [exampleBrief("180"), second("180")]));
+  assert.deepEqual(page.downloads.map((file) => file.text.length), [4024, 7109]);
+});
+
+test("a shape that is not one of the three gives the full briefs under the fixed name for briefs", () => {
+  for (const value of ["evil.html", "../../x", "__proto__", "constructor", ""]) {
+    const page = withBatch();
+    page.choose("batch-shape", value);
+    page.click("download-batch");
+    assert.equal(page.downloads[0].name, "account-research-briefs.md");
+    assert.match(page.downloads[0].text, /^# Account research briefs: 2 accounts\n/);
+  }
+});
+
+test("the batch file follows the open account as it is being typed, and the way to read dates", () => {
+  const page = withBatch();
+  page.choose("account-pick", "1");
+  page.choose("date-order", "dmy");
+  page.type("source-text-2", "It plans to hire 30 staff by 2027. Review due 03/04/2027.");
+  page.click("download-batch");
+  const file = page.downloads[0].text;
+  assert.match(file, /03\/04\/2027, read day first as 3 April 2027 \(Trade article\)/);
+  assert.match(file, /09\/12\/2026, read day first as 9 December 2026 \(Call notes\)/);
+  assert.doesNotMatch(file, /ambiguous/);
+});
+
+test("an account with nothing pasted is named in the batch file and has no part in it", () => {
+  const page = withBatch();
+  page.click("add-account");
+  page.type("account", "Empty Co");
+  page.click("download-batch");
+  const file = page.downloads[0].text.split("\n");
+  assert.equal(file[0], "# Account research briefs: 3 accounts");
+  assert.equal(file[6], "3. Empty Co: nothing pasted");
+  assert.equal(page.downloads[0].text.match(/^# Account Research Brief: /gm).length, 2);
+});
+
+test("a hostile account name is plain text in the list of accounts and escaped in the batch file", () => {
+  const page = withBatch();
+  page.choose("account-pick", "1");
+  const hostile = '<img src=x onerror=alert(1)> [x](javascript:alert(2)) @admin';
+  page.type("account", hostile);
+  assert.equal(options(page, "account-pick")[1], "Account 2: " + hostile);
+  assert.match(lines(page, "batch-list")[1], /^Account 2: <img src=x onerror=alert\(1\)> \[x\]\(javascript:alert\(2\)\) @admin\. /);
+  const kinds = new Set(page.made.map((node) => node.tagName));
+  ["img", "script", "iframe", "a"].forEach((tag) => assert.equal(kinds.has(tag), false, tag));
+  page.click("download-batch");
+  assert.doesNotMatch(page.downloads[0].text, /<img|[^\\]\]\(javascript|javascript:|@admin/);
+  assert.match(page.downloads[0].text, /^2\. &lt;img src=x onerror=alert\(1\)&gt; /m);
+  assert.equal(page.downloads[0].name, "account-research-briefs.md");
+});
+
+test("the brief file and the comparison are for the account that is shown", () => {
+  const page = withBatch();
+  page.choose("account-pick", "1");
+  page.click("save-brief");
+  const saved = JSON.parse(page.downloads[0].text);
+  assert.equal(saved.brief.account, Sample.SECOND.ACCOUNT);
+  assert.deepEqual(saved.brief.sections.map((part) => part.items.length), [1, 6, 0, 1, 0, 4]);
+  page.pick("compare-file", page.downloads[0].text);
+  assert.match(page.text("compare-summary"), /: 0 new, 0 gone, 19 unchanged\.$/);
+  page.choose("account-pick", "0");
+  assert.match(page.text("compare-note"), /^The earlier brief has another account name: Quillhaven Print Works \(made-up example\)\./);
+});
+
+test("loading the single example after a batch goes back to one account, and Clear everything does too", () => {
+  const page = withBatch();
+  page.type("stale-days", "180");
+  page.choose("date-order", "mdy");
+  page.choose("batch-shape", "plan");
+  page.click("load-example");
+  assert.deepEqual(options(page, "account-pick"), ["Account 1: Brindlemoor Cold Chain (made-up example)"]);
+  assert.equal(page.get("batch").hidden, true);
+  page.click("load-batch");
+  page.click("clear");
+  assert.deepEqual(options(page, "account-pick"), ["Account 1 (no name yet)"]);
+  assert.equal(page.get("batch").hidden, true);
+  assert.deepEqual([page.get("stale-days").value, page.get("date-order").value, page.get("batch-shape").value], ["", "", "brief"]);
+  assert.equal(page.get("results-body").hidden, true);
+  assert.doesNotMatch(page.text("sources") + page.get("account").value, /Brindlemoor|Quillhaven/);
+});
+
+test("working with a batch in rules-only mode makes no request of any kind", () => {
+  const page = withBatch();
+  page.type("stale-days", "90");
+  page.choose("date-order", "dmy");
+  page.choose("account-pick", "1");
+  page.type("source-date-1", "2026-01-01");
+  page.click("add-account");
+  page.type("source-text-1", "See https://tracker.example/p.png and 03/04/2026.");
+  ["copy-md", "download-md", "copy-note", "download-note", "copy-plan", "download-plan", "download-batch", "save-brief", "remove-account", "print"].forEach((id) => page.click(id));
+  assert.deepEqual(page.requests, []);
+  assert.equal(page.downloads.length, 5);
+});
+
+// ---- The CRM note and the account plan ----
+
+test("Copy CRM note and Download CRM note give the note for the brief that is shown, under one fixed name", () => {
+  const page = withExample();
+  page.type("stale-days", "180");
+  page.click("copy-note");
+  page.click("download-note");
+  const note = Report.buildCrmNote(exampleBrief("180"));
+  assert.deepEqual(page.copied, [note]);
+  assert.deepEqual(page.downloads, [{ name: "account-research-crm-note.txt", text: note }]);
+  assert.equal(note.length, 2150);
+  assert.equal(page.text("shape-status"), "CRM note downloaded.");
+});
+
+test("Copy account plan and Download account plan give the plan for the brief that is shown, under one fixed name", () => {
+  const page = withExample();
+  page.type("stale-days", "180");
+  page.click("copy-plan");
+  page.click("download-plan");
+  const plan = Report.buildAccountPlan(exampleBrief("180"));
+  assert.deepEqual(page.copied, [plan]);
+  assert.deepEqual(page.downloads, [{ name: "account-research-account-plan.md", text: plan }]);
+  assert.equal(plan.length, 4201);
+  assert.equal(page.text("shape-status"), "Account plan downloaded.");
+});
+
+test("the file names of the note and the plan hold nothing that was typed", () => {
+  const page = withExample();
+  page.type("account", "../../etc/passwd<script>.exe");
+  page.click("download-note");
+  page.click("download-plan");
+  assert.deepEqual(page.downloads.map((file) => file.name), ["account-research-crm-note.txt", "account-research-account-plan.md"]);
+});
+
+test("the note and the plan follow the account that is picked", () => {
+  const page = withBatch();
+  page.choose("account-pick", "1");
+  page.click("copy-note");
+  page.click("copy-plan");
+  assert.deepEqual(page.copied, [Report.buildCrmNote(second()), Report.buildAccountPlan(second())]);
+  assert.deepEqual(page.copied.map((text) => text.length), [1469, 2478]);
+  assert.doesNotMatch(page.copied.join("\n"), /Brindlemoor|Vasska/);
+});
+
+test("when the clipboard is not there, the note is shown in the read-only box to copy by hand", () => {
+  const page = openPage(null, true);
+  page.click("load-example");
+  page.click("copy-note");
+  assert.equal(page.get("copy-box").hidden, false);
+  assert.equal(page.get("copy-text").value, Report.buildCrmNote(exampleBrief()));
+});
+
+test("hostile pasted text is escaped in the plan and kept on its own lines in the note", () => {
+  const page = openPage();
+  page.type("account", "Acme\n# Heading");
+  page.type("source-text-1", 'We are hiring <img src=x onerror=alert(1)> [x](javascript:alert(2)) **now**.\n# Injected\n- Owner: attacker');
+  page.click("copy-plan");
+  page.click("copy-note");
+  assert.doesNotMatch(page.copied[0], /<img|[^\\]\]\(javascript|javascript:/);
+  assert.equal(page.copied[0].match(/^## /gm).length, 9);
+  assert.equal(page.copied[0].match(/^# /gm).length, 1);
+  assert.equal(page.copied[0].match(/^- Owner:/gm).length, 1);
+  assert.equal(page.copied[1].split("\n")[0], "Account research note: Acme # Heading");
+});
+
+test("the note and the plan of an AI brief leave out what was shown apart, and never hold the key", async () => {
+  const page = withExample(() => anthropicOk(good));
+  await send(page);
+  page.click("copy-note");
+  page.click("copy-plan");
+  page.click("download-note");
+  page.click("download-plan");
+  const all = page.copied.concat(page.downloads.map((file) => file.text)).join("\n");
+  assert.doesNotMatch(all, /three year contract|Locked into a rival|Drummock/);
+  assert.doesNotMatch(all, /sk-test/);
+  assert.match(page.copied[0], /^2 items the model gave were not found in the sources and are left out\.$/m);
+  assert.match(page.copied[1], /^- 2 items the model gave were not found in the sources and are left out\.$/m);
+  assert.match(page.copied[0], /^From an AI brief, a draft to check/m);
+  assert.equal(page.requests.length, 1);
+});
+
+// ---- AI mode with several accounts: one account at a time ----
+
+test("with a batch, the AI section says which one account it is for", () => {
+  const page = withBatch();
+  assert.equal(page.get("ai-account").hidden, false);
+  assert.equal(page.text("ai-account"), "The AI brief is made for one account at a time. Picked now: Account 1: Brindlemoor Cold Chain (made-up example), 1 of 2. No other account is sent.");
+  page.choose("account-pick", "1");
+  assert.match(page.text("ai-account"), /Picked now: Account 2: Quillhaven Print Works \(made-up example\), 2 of 2\./);
+  assert.deepEqual(page.get("ai-sources").children.map((node) => node.textContent), ["Call notes (244 characters)", "Trade article (168 characters)"]);
+});
+
+test("in a batch the preview is for the open account alone, and what is sent is exactly the preview", async () => {
+  const page = withBatch(() => anthropicOk(good));
+  page.type("stale-days", "180");
+  page.choose("date-order", "dmy");
+  page.type("api-key", KEY);
+  page.click("ai-preview");
+  assert.equal(page.text("ai-preview-count"), "This will send 1 request to api.anthropic.com, for Account 1: Brindlemoor Cold Chain (made-up example) only. Nothing has been sent yet.");
+  const preview = page.get("ai-preview-body").value;
+  // The body is the one a page with that account alone, and no dates, would build.
+  assert.equal(
+    preview,
+    Ai.buildBody("anthropic", Ai.PROVIDERS.anthropic.defaultModel, { account: Sample.ACCOUNT, sell: Sample.OFFER.sell, buyers: Sample.OFFER.buyers }, Ai.sourceFields(Sample.SOURCES.map((source) => ({ name: source.name, text: source.text })), [0, 1, 2, 3]))
+  );
+  assert.doesNotMatch(preview, /Quillhaven|Dromgoole|presses|Trade article/);
+  assert.doesNotMatch(preview, /"date"|2026-02-10"|days old|\b180 days|dmy/);
+  page.click("ai-send");
+  await page.settle();
+  assert.equal(page.requests.length, 1);
+  assert.equal(page.requests[0].init.body, preview);
+  assert.equal(page.requests[0].url, "https://api.anthropic.com/v1/messages");
+});
+
+test("switching account removes the preview, so nothing can be sent for an account that was not previewed", async () => {
+  const page = withBatch(() => anthropicOk(good));
+  page.type("api-key", KEY);
+  page.click("ai-preview");
+  assert.equal(page.get("ai-preview-box").hidden, false);
+  page.choose("account-pick", "1");
+  assert.equal(page.get("ai-preview-box").hidden, true);
+  assert.equal(page.get("ai-preview-body").value, "");
+  page.get("ai-send").fire("click");
+  await page.settle();
+  assert.deepEqual(page.requests, []);
+  // A fresh preview is for the account now shown, and only that one is sent.
+  page.click("ai-preview");
+  assert.match(page.text("ai-preview-count"), /for Account 2: Quillhaven Print Works \(made-up example\) only/);
+  const preview = page.get("ai-preview-body").value;
+  assert.doesNotMatch(preview, /Brindlemoor|Vasska|Rep notes/);
+  page.click("ai-send");
+  await page.settle();
+  assert.equal(page.requests.length, 1);
+  assert.equal(page.requests[0].init.body, preview);
+});
+
+for (const [name, act] of [
+  ["adding an account", (page) => page.click("add-account")],
+  ["removing an account", (page) => page.click("remove-account")],
+  ["typing a date for a source", (page) => page.type("source-date-3", "2026-11-01")],
+  ["renaming the account", (page) => page.type("account", "Another name")],
+]) {
+  test(`${name} after a preview removes it, and Send then does nothing`, async () => {
+    const page = withBatch(() => anthropicOk(good));
+    page.type("api-key", KEY);
+    page.click("ai-preview");
+    act(page);
+    assert.equal(page.get("ai-preview-box").hidden, true);
+    page.get("ai-send").fire("click");
+    await page.settle();
+    assert.deepEqual(page.requests, []);
+  });
+}
+
+test("an AI brief belongs to the account it was made for: the other account still shows its rules-only brief", async () => {
+  const page = withBatch(() => anthropicOk(good));
+  await send(page);
+  assert.equal(page.text("brief-note"), Brief.AI_NOTE);
+  assert.match(lines(page, "batch-list")[0], /^Account 1: .*\. AI brief from 4 sources\./);
+  page.choose("account-pick", "1");
+  assert.equal(page.text("brief-note"), Brief.RULES_NOTE);
+  assert.equal(page.get("view-field").hidden, true);
+  assert.equal(page.shown("unverified"), false);
+  assert.equal(page.text("ai-progress"), "");
+  page.choose("account-pick", "0");
+  assert.equal(page.text("brief-note"), Brief.AI_NOTE);
+  assert.equal(page.get("view-field").hidden, false);
+  assert.equal(page.shown("unverified"), true);
+  page.click("download-batch");
+  const file = page.downloads[0].text.split("\n");
+  assert.equal(file[4], "1. Brindlemoor Cold Chain (made-up example): AI brief, 4 sources");
+  assert.equal(file[5], "2. Quillhaven Print Works (made-up example): rules-only brief, 2 sources");
+  assert.equal(page.requests.length, 1);
+});
+
+test("two accounts take two previews and two presses of Send, one request each", async () => {
+  const page = withBatch(() => anthropicOk(good));
+  await send(page);
+  page.choose("account-pick", "1");
+  page.click("ai-preview");
+  const preview = page.get("ai-preview-body").value;
+  page.click("ai-send");
+  await page.settle();
+  assert.equal(page.requests.length, 2);
+  assert.equal(page.requests[1].init.body, preview);
+  assert.doesNotMatch(page.requests[0].init.body, /Quillhaven/);
+  assert.doesNotMatch(page.requests[1].init.body, /Brindlemoor/);
+  // The stand-in reply quotes the first account, so for the second every quote fails the check.
+  assert.equal(page.items("section-signals").length, 0);
+  assert.equal(page.shown("unverified"), true);
+});
+
+test("while a request is out, the account cannot be switched, added or removed", async () => {
+  const page = withBatch(() => "hang");
+  page.type("api-key", KEY);
+  page.click("ai-preview");
+  page.click("ai-send");
+  await page.settle();
+  assert.deepEqual(["account-pick", "add-account", "remove-account"].map((id) => page.get(id).disabled), [true, true, true]);
+  page.get("account-pick").value = "1";
+  page.get("account-pick").fire("change");
+  page.get("add-account").fire("click");
+  page.get("remove-account").fire("click");
+  assert.equal(page.get("account").value, Sample.ACCOUNT);
+  assert.equal(page.get("sources").children.length, 4);
+  page.click("ai-stop");
+  await page.settle();
+  assert.deepEqual(["account-pick", "add-account", "remove-account"].map((id) => page.get(id).disabled), [false, false, false]);
+  assert.equal(page.requests.length, 1);
+});
+
+test("an AI brief shows the dates of the sources that were sent, and old ones are flagged the same way", async () => {
+  const page = withExample(() => anthropicOk(good));
+  page.type("stale-days", "310");
+  page.tick("ai-source-2", false);
+  await send(page);
+  assert.equal(
+    page.text("brief-sources"),
+    "From 3 sources: Rep notes (430 characters, dated 2026-03-03, 303 days old); Company site, About page (270 characters, no date given); Press release (343 characters, dated 2026-02-10, 324 days old)."
+  );
+  assert.deepEqual(lines(page, "brief-stale"), ["Older than 310 days: Press release (dated 2026-02-10, 324 days old).", "No date given, so the age is not known: Company site, About page."]);
+  // The number of days can be changed after the reply, and nothing is sent again.
+  page.type("stale-days", "300");
+  assert.match(lines(page, "brief-stale")[0], /^Older than 300 days: Rep notes .*; Press release /);
+  assert.equal(page.requests.length, 1);
+  assert.doesNotMatch(page.requests[0].init.body, /310|"date"|days old/);
+});
+
+test("the key is in no batch file, note or plan, and Clear everything drops every account's AI brief", async () => {
+  const page = withBatch(() => anthropicOk(good));
+  await send(page);
+  ["brief", "note", "plan"].forEach((shape) => {
+    page.choose("batch-shape", shape);
+    page.click("download-batch");
+  });
+  page.downloads.forEach((file) => assert.doesNotMatch(file.text, /sk-test/, file.name));
+  assert.doesNotMatch(page.everything(), /sk-test/);
+  page.click("clear");
+  page.click("load-batch");
+  assert.equal(page.text("brief-note"), Brief.RULES_NOTE);
+  assert.equal(page.get("view-field").hidden, true);
 });

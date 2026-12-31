@@ -92,3 +92,38 @@ test("the example cannot be changed by the page that loads it into its own lists
   copy[0].text = "changed";
   assert.notEqual(Sample.SOURCES[0].text, "changed");
 });
+
+// ---- The dates on the example's sources, and the second account ----
+
+test("three of the example's four sources carry a date, and the About page has none on purpose", () => {
+  assert.deepEqual(Sample.SOURCES.map((source) => source.date || ""), ["2026-03-03", "2026-03-03", "", "2026-02-10"]);
+  Sample.SOURCES.forEach((source) => assert.equal(Extract.cleanDay(source.date || ""), source.date || ""));
+});
+
+test("the second example account says it is made up, fits the caps and names no web address or phone number", () => {
+  assert.match(Sample.SECOND.ACCOUNT, /\(made-up example\)$/);
+  assert.ok(Sample.SECOND.ACCOUNT.length <= Extract.LIMITS.account);
+  assert.deepEqual(Sample.SECOND.SOURCES.map((source) => [source.name, source.date, source.text.length]), [
+    ["Call notes", "2026-12-10", 244],
+    ["Trade article", "2026-06-15", 168],
+  ]);
+  const all = Sample.SECOND.SOURCES.map((source) => source.text).join("\n");
+  assert.doesNotMatch(all, /https?:|www\.|@|\.(com|net|org|io|co|example)\b|\d{3}-\d{4}/);
+});
+
+test("the second example account gives 6 signals, 1 person, 2 numbers and 5 dates, 2 of them ambiguous", () => {
+  const second = Extract.extract(Sample.SECOND.SOURCES);
+  assert.equal(second.chars, 412);
+  assert.equal(second.signals.length, 6);
+  assert.deepEqual(second.categories.filter((group) => group.matched > 0).map((group) => group.label), ["Hiring", "Launch", "Tools", "Leadership", "Pain", "Contract"]);
+  assert.deepEqual(second.people.map((person) => [person.name, person.title]), [["Ilse Dromgoole", "Head of Operations"]]);
+  assert.deepEqual(second.numbers.map((item) => item.text), ["2 sites", "30 staff"]);
+  assert.equal(second.dates.length, 5);
+  assert.equal(second.ambiguousDates, 2);
+  assert.equal(second.about.length, 1);
+});
+
+test("a batch of the two examples is within the cap on accounts", () => {
+  assert.ok(2 <= Extract.LIMITS.accounts);
+  assert.equal(Extract.LIMITS.accounts, 5);
+});
