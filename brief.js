@@ -22,6 +22,8 @@
   var AI_NOTE =
     "AI brief. A model wrote this from the sources you sent. Each quote was checked against those sources in your browser. Treat the rest as a draft to check.";
   var UNVERIFIED_TITLE = "Not found in your sources";
+  // The most days that can be typed into "flag sources older than".
+  var MAX_LIMIT = 36500;
   var UNVERIFIED_NOTE =
     "The model gave these with a quote or a name that does not appear in the sources you sent. They may be made up. Do not rely on them.";
 
@@ -48,13 +50,77 @@
     };
   }
 
+  // ---- The date of each source, and which sources are old ----------------
+
+  // A day written as 2026-03-03 as a count of days, or null when the text
+  // is not a day that exists.
+  function dayNumber(value) {
+    var parts = typeof value === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null;
+    if (parts === null) return null;
+    var year = Number(parts[1]);
+    var month = Number(parts[2]);
+    var day = Number(parts[3]);
+    if (year < 1900 || year > 2100) return null;
+    var made = new Date(Date.UTC(year, month - 1, day));
+    if (made.getUTCFullYear() !== year || made.getUTCMonth() !== month - 1 || made.getUTCDate() !== day) return null;
+    return Math.round(made.getTime() / 86400000);
+  }
+
+  function cleanDay(value) {
+    return dayNumber(value) === null ? "" : value;
+  }
+
+  // The number of days typed into "flag sources older than". There is no
+  // built-in number: an empty box means nothing is flagged.
+  // Returns { ok, days } where days is a whole number or null.
+  function readLimit(value) {
+    var text = String(value === null || value === undefined ? "" : value).trim();
+    if (text === "") return { ok: true, days: null };
+    if (!/^\d{1,5}$/.test(text) || Number(text) > MAX_LIMIT) return { ok: false, days: null };
+    return { ok: true, days: Number(text) };
+  }
+
+  // Gives the sources of an AI brief their dates, by position. `dates` must
+  // line up with the sources that were sent, or nothing is set.
+  function setDates(brief, dates) {
+    if (!Array.isArray(dates) || dates.length !== brief.sources.length) return brief;
+    brief.sources.forEach(function (source, index) {
+      source.date = cleanDay(dates[index]);
+    });
+    return brief;
+  }
+
+  // Works out how old each source is on the day `today`, and which are older
+  // than `limit` days. A source is old only when it has a date, the date is
+  // not after today, and its age is over the limit. A source with no date is
+  // never called old or fresh: its age is not known, and the brief says so.
+  function stamp(brief, today, limit) {
+    var now = dayNumber(today);
+    var read = readLimit(limit);
+    var cap = now === null ? null : read.days;
+    var counts = { dated: 0, undated: 0, future: 0, stale: 0 };
+    brief.sources.forEach(function (source) {
+      var at = dayNumber(source.date);
+      source.date = at === null ? "" : source.date;
+      source.days = at === null || now === null ? null : now - at;
+      source.future = source.days !== null && source.days < 0;
+      source.stale = cap !== null && source.days !== null && source.days > cap;
+      if (at === null) counts.undated++;
+      else counts.dated++;
+      if (source.future) counts.future++;
+      if (source.stale) counts.stale++;
+    });
+    brief.freshness = { today: now === null ? "" : today, limit: cap, dated: counts.dated, undated: counts.undated, future: counts.future, stale: counts.stale };
+    return brief;
+  }
+
   // The rules-only brief. `extraction` is what extract.js returned.
   function fromRules(input, extraction) {
     var brief = header(
       input,
       "rules",
       extraction.sources.map(function (source) {
-        return { name: source.name, chars: source.chars };
+        return { name: source.name, chars: source.chars, date: cleanDay(source.date) };
       })
     );
 
@@ -77,6 +143,14 @@
       return sum + category.matched;
     }, 0);
     if (matched > shown) signals.note += " Showing " + shown + " of " + plural(matched, "match", "matches") + ".";
+    if (extraction.ambiguousDates > 0)
+      signals.note +=
+        " " +
+        plural(extraction.ambiguousDates, "date is", "dates are") +
+        " written as two numbers and a year and could be read two ways. " +
+        (extraction.ambiguousDates === 1 ? "It is" : "They are") +
+        " marked ambiguous, not guessed. Choose day first or month first in step 1 to read " +
+        (extraction.ambiguousDates === 1 ? "it." : "them.");
     if (extraction.numbers.length > 0)
       signals.facts.push({
         label: "Numbers with units",
@@ -197,6 +271,11 @@
     AI_NOTE: AI_NOTE,
     UNVERIFIED_TITLE: UNVERIFIED_TITLE,
     UNVERIFIED_NOTE: UNVERIFIED_NOTE,
+    MAX_LIMIT: MAX_LIMIT,
+    cleanDay: cleanDay,
+    readLimit: readLimit,
+    setDates: setDates,
+    stamp: stamp,
     fromRules: fromRules,
     fromAi: fromAi,
   };

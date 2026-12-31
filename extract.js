@@ -10,6 +10,8 @@
   "use strict";
 
   var LIMITS = {
+    // The most accounts in one batch.
+    accounts: 5,
     // The most source boxes, and the longest text one box may hold.
     sources: 6,
     sourceChars: 20000,
@@ -92,8 +94,29 @@
     return text;
   }
 
-  // The sources as the rest of the code uses them: a list of { name, text },
-  // at most six, each name one tidy line and each text under the cap.
+  // The days in a month of a year, with leap years.
+  function daysInMonth(year, month) {
+    if (month === 2) return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28;
+    return [4, 6, 9, 11].indexOf(month) !== -1 ? 30 : 31;
+  }
+
+  // True when the three numbers are a day that exists, from 1900 to 2100.
+  function validDay(year, month, day) {
+    return year >= 1900 && year <= 2100 && month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
+  }
+
+  // The date of a source: a day that exists, written as 2026-03-03, or
+  // nothing. Anything else typed or loaded into the date field is dropped.
+  function cleanDay(value) {
+    if (typeof value !== "string") return "";
+    var parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (parts === null) return "";
+    return validDay(Number(parts[1]), Number(parts[2]), Number(parts[3])) ? value : "";
+  }
+
+  // The sources as the rest of the code uses them: a list of
+  // { name, text, date }, at most six, each name one tidy line, each text
+  // under the cap and each date a real day or nothing.
   // A source with no text keeps its place, so positions match the page.
   function cleanSources(list) {
     var out = [];
@@ -101,7 +124,11 @@
     for (var i = 0; i < list.length && out.length < LIMITS.sources; i++) {
       var item = isPlain(list[i]) ? list[i] : {};
       var name = tidy(own(item, "name") ? item.name : "").slice(0, LIMITS.sourceName);
-      out.push({ name: name === "" ? "Source " + (out.length + 1) : name, text: cleanSourceText(own(item, "text") ? item.text : "") });
+      out.push({
+        name: name === "" ? "Source " + (out.length + 1) : name,
+        text: cleanSourceText(own(item, "text") ? item.text : ""),
+        date: cleanDay(own(item, "date") ? item.date : ""),
+      });
     }
     return out;
   }
@@ -415,6 +442,8 @@
       "|Q[1-4]\\s(?:of\\s)?(?:FY\\s?)?" + YEAR +
       "|FY\\s?(?:" + YEAR + "|\\d{2})" +
       "|(?:in|by|since|during|until|before|after|early|mid|late|end of)\\s" + YEAR +
+      // Two numbers and a year with the same mark between them, as 03/04/2026.
+      "|(?<![\\/.-])\\d{1,2}([\\/.-])\\d{1,2}\\1" + YEAR +
       ")(?![\\p{L}\\p{N}])",
     "giu"
   );
@@ -444,8 +473,52 @@
     });
   }
 
-  function findDates(prepared) {
+  var MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  // The two ways to read a date such as 03/04/2026.
+  var DATE_ORDERS = ["dmy", "mdy"];
+
+  function cleanDateOrder(value) {
+    return DATE_ORDERS.indexOf(value) !== -1 ? value : "";
+  }
+
+  function dayWords(year, month, day) {
+    return day + " " + MONTH_NAMES[month - 1] + " " + year;
+  }
+
+  // Reads a date written as two numbers and a year, such as 03/04/2026.
+  // `order` is "dmy" for day first, "mdy" for month first, or nothing when
+  // the user has not chosen. Returns null when the text is not such a date
+  // or is no day that exists, or:
+  //   { state: "only", words }             one reading is a real day
+  //   { state: "chosen", order, words }    both are, and the user chose
+  //   { state: "ambiguous", words, other } both are, and nobody chose
+  // It never picks between two real days by itself.
+  function readNumericDate(text, order) {
+    var parts = /^(\d{1,2})([\/.-])(\d{1,2})\2(\d{4})$/.exec(String(text));
+    if (parts === null) return null;
+    var first = Number(parts[1]);
+    var second = Number(parts[3]);
+    var year = Number(parts[4]);
+    var dayFirst = validDay(year, second, first) ? dayWords(year, second, first) : null;
+    var monthFirst = validDay(year, first, second) ? dayWords(year, first, second) : null;
+    if (dayFirst === null && monthFirst === null) return null;
+    if (dayFirst === null || monthFirst === null || dayFirst === monthFirst) return { state: "only", words: dayFirst === null ? monthFirst : dayFirst };
+    var chosen = cleanDateOrder(order);
+    if (chosen === "dmy") return { state: "chosen", order: chosen, words: dayFirst };
+    if (chosen === "mdy") return { state: "chosen", order: chosen, words: monthFirst };
+    return { state: "ambiguous", words: dayFirst, other: monthFirst };
+  }
+
+  // The date as the brief shows it: the text as found, then how it was read.
+  function numericDateText(text, reading) {
+    if (reading.state === "only") return text + ", which can only be " + reading.words;
+    if (reading.state === "chosen") return text + ", read " + (reading.order === "dmy" ? "day" : "month") + " first as " + reading.words;
+    return text + ", ambiguous: " + reading.words + " or " + reading.other;
+  }
+
+  function findDates(prepared, order) {
     var found = [];
+    var ambiguous = 0;
     prepared.forEach(function (source) {
       var seen = [];
       DATE.lastIndex = 0;
@@ -455,18 +528,28 @@
         var id = text.toLowerCase();
         if (seen.indexOf(id) !== -1) continue;
         seen.push(id);
+        // The year-first form, 2026-03-03, starts with four digits and is not read here.
+        if (/^\d{1,2}[\/.-]/.test(text)) {
+          var reading = readNumericDate(text, order);
+          // Two numbers and a year that are no real day, such as 31/02/2026, are not a date.
+          if (reading === null) continue;
+          if (reading.state === "ambiguous") ambiguous++;
+          text = numericDateText(text, reading);
+        }
         found.push({ text: text, source: source.index, sourceName: source.name });
       }
     });
-    return found;
+    return { dates: found, ambiguous: ambiguous };
   }
 
   // ---- Everything at once -----------------------------------------------
 
-  // `sources` is a list of { name, text }. `categories` is a checked signal
-  // word list, or nothing for the defaults. Returns what the rules found
-  // and how much text they read.
-  function extract(sources, categories) {
+  // `sources` is a list of { name, text, date }. `categories` is a checked
+  // signal word list, or nothing for the defaults. `options.dateOrder` says
+  // how to read a date such as 03/04/2026: "dmy", "mdy" or nothing.
+  // Returns what the rules found and how much text they read.
+  function extract(sources, categories, options) {
+    var order = cleanDateOrder(isPlain(options) && own(options, "dateOrder") ? options.dateOrder : "");
     var list = cleanSources(sources);
     var groups = normalizeCategories(categories) || defaultCategories();
     var prepared = [];
@@ -474,12 +557,13 @@
     list.forEach(function (source, index) {
       if (source.text.trim() === "") return;
       chars += source.text.length;
-      prepared.push({ index: index, name: source.name, text: source.text, sentences: splitSentences(source.text) });
+      prepared.push({ index: index, name: source.name, date: source.date, text: source.text, sentences: splitSentences(source.text) });
     });
     var signalResult = findSignals(prepared, groups);
+    var dateResult = findDates(prepared, order);
     return {
       sources: prepared.map(function (source) {
-        return { index: source.index, name: source.name, chars: source.text.length, sentences: source.sentences.length };
+        return { index: source.index, name: source.name, chars: source.text.length, sentences: source.sentences.length, date: source.date };
       }),
       chars: chars,
       categories: groups.map(function (group, index) {
@@ -489,7 +573,9 @@
       signals: signalResult.signals,
       people: findPeople(prepared),
       numbers: findNumbers(prepared),
-      dates: findDates(prepared),
+      dates: dateResult.dates,
+      ambiguousDates: dateResult.ambiguous,
+      dateOrder: order,
     };
   }
 
@@ -499,6 +585,9 @@
     tidy: tidy,
     cleanSourceText: cleanSourceText,
     cleanSources: cleanSources,
+    cleanDay: cleanDay,
+    cleanDateOrder: cleanDateOrder,
+    readNumericDate: readNumericDate,
     normalizeCategories: normalizeCategories,
     defaultCategories: defaultCategories,
     categoriesText: categoriesText,
