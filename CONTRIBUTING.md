@@ -13,7 +13,8 @@ Thanks for wanting to help. Small, focused changes are the easiest to review.
 - The six sections of a brief are put together in `brief.js`, and the quote check is in `verify.js`.
 - The text sent to a model, the request bodies and the check on every reply are in `ai.js`. It makes no request itself.
 - `net.js` is the only file allowed to make a request, and only to the two fixed provider addresses. A test fails if any other file does.
-- The Markdown output is in `report.js`, and the profile file is written and read in `profile.js`.
+- The Markdown output, the CRM note, the account plan and the one file for a batch are in `report.js`, and the profile file is written and read in `profile.js`.
+- The age of a source is worked out in `brief.js`, and a date written as numbers is read in `extract.js`. A date that could be read two ways is never guessed. Do not add a default.
 - The brief file and the comparison with an earlier brief are in `compare.js`. A file is read whole or refused whole. Do not loosen that check.
 - The example account is in `sample.js`. It is made up.
 
@@ -23,6 +24,8 @@ Thanks for wanting to help. Small, focused changes are the easiest to review.
 - The tool works only from pasted text. It never fetches a URL, never scrapes and never looks anything up. That is a promise to the people who use it.
 - The rules-only brief makes no request of any kind, and it never writes a judgement. A section the rules cannot fill says it needs a model or a person.
 - A quote from a model is never shown as found unless `verify.js` finds it in the sources that were sent. Do not loosen the check.
+- An AI request is for one account, and what is sent is exactly what the preview showed. Do not add a way to send a batch.
+- There is no built-in number of days for an old source. The user types one or nothing is flagged.
 - No new address may be added to the content security policy or to `net.js` without an issue that agrees it first.
 - An API key is never stored, logged, shown, put in a link or put in a download. Tests in `test/security.test.js` pin this. Do not loosen them.
 - Pasted text is never put in a link, in storage or in the profile file.

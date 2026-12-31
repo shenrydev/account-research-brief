@@ -18,6 +18,9 @@ Nothing leaves your browser.
 - The page never reads or writes its own address. There is no share link, so pasted text cannot end up in a link or in browser history.
 - The example is built into the page. Loading it makes no request.
 - "Download .md" builds the brief as a file and hands it to your browser to save on your device, under one fixed name. It happens only when you press the button, and it makes no request.
+- "Download CRM note" and "Download account plan" do the same for two shorter shapes of the brief that is shown, each under its own fixed name. Both are built from that brief by fixed rules and hold nothing the brief does not.
+- A batch of up to five accounts is held in the open page, like a single account. "Download all accounts in one file" builds one file from the brief of each account, under one of three fixed names, and makes no request. Nothing about a batch is saved in the browser.
+- The date you give a source, the number of days that flags an old source and your choice of how to read a date such as 03/04/2026 stay in the page. They change what the brief says and nothing else. "Today" is read from your device's clock. No time service is asked.
 - "Copy as Markdown" puts text on your clipboard when you press it, or shows it in a read-only box when the clipboard is not available. The page never reads your clipboard.
 - "Save profile as a file" downloads a JSON file with one fixed name. It holds your offer and your signal words only. It never holds the account name, your pasted sources, a brief or a key. The code that writes it is given those named parts and nothing else.
 - "Load a profile file" reads a file you pick, here in the page. It is not uploaded. The text must be the exact shape this tool writes, or the whole file is refused and nothing changes.
@@ -29,7 +32,8 @@ Nothing leaves your browser.
 - A content security policy in `index.html` sets `default-src 'none'` and `connect-src https://api.anthropic.com https://api.openai.com`. Those two hosts are the only places the page can connect to. The browser itself refuses every other address, including this project's author.
 - The request goes straight from your browser to the provider you picked. There is no server of ours in between. We never receive your text, your offer or your key.
 - One file, `net.js`, is the only file that makes a request. It can call two fixed addresses, written as constants: `https://api.anthropic.com/v1/messages` and `https://api.openai.com/v1/chat/completions`. Neither is built from anything typed, pasted, loaded or received.
-- What is sent: the sources you ticked, the account name, your offer text, a fixed instruction and the model id. An unticked source is not sent. Your signal words are not sent.
+- What is sent: the sources you ticked, the account name, your offer text, a fixed instruction and the model id. An unticked source is not sent. Your signal words are not sent. The dates of your sources, the number of days and the way to read dates are not sent.
+- With several accounts in a batch, a request is for the one account that is open and no other. There is no way to send a batch: each account needs its own preview and its own press of Send, switching account removes the preview, and the account cannot be switched while a request is out.
 - Before anything is sent, the page shows the host, the names of the sources and the exact request body. Any change after that removes the preview, and Send needs a fresh one.
 - A brief is one request with a two minute limit. "Stop" drops it. A "slow down" reply is retried twice and then given up on.
 - Requests carry no cookies, follow no redirects and send no referrer.
@@ -58,8 +62,8 @@ The provider receives the sources you chose to send, the account name and your o
 ## How to check this yourself
 
 1. Open the page, then open your browser's developer tools and select the Network tab.
-2. Load the example, edit a source, edit the signal words, copy the brief, download it, save and load a profile file, and download and load a brief file. No requests appear.
-3. In the AI section, preview a request. Still no requests. Press Send, and the only request is to the one provider host you picked.
+2. Load the example, edit a source, edit the signal words, copy the brief, download it, save and load a profile file, and download and load a brief file. Load the batch example, switch account, give a source a date, type a number of days, copy the CRM note and download all accounts in one file. No requests appear.
+3. In the AI section, preview a request. Still no requests. Press Send, and the only request is to the one provider host you picked. With a batch loaded, compare the request body with the preview: they are the same text, and it holds the open account only.
 4. In the Console tab, run `fetch("https://example.com")`. The browser refuses it and names the policy.
 5. Read the source. It is twelve small files: `index.html`, `guard.js`, `extract.js`, `sample.js`, `verify.js`, `brief.js`, `profile.js`, `report.js`, `compare.js`, `ai.js`, `net.js`, `app.js`. Search them for `fetch`: in code, it is in `net.js` alone.
 6. Save a profile as a file and open it in a text editor. It holds your offer and your signal words and nothing else.
@@ -75,6 +79,12 @@ You can also download the repo, turn off your internet connection, and open `ind
 | The page fetching an address that appears in pasted text | No script builds an address, a link, an image or a request from text. The only link a script makes points at a file it just built for a download. Tests pin this. |
 | Text being sent to a host other than the provider you picked | The policy's `connect-src` lists exactly two hosts. `net.js` looks the address up by a fixed name in a frozen list of two, and a test checks that no other file can make a request. |
 | More text being sent than you expect | Only ticked sources are sent. The exact body is shown first, and a change after the preview cancels it. Tests run the page and check that an unticked source is not in the body. |
+| A batch sending an account you did not preview, or several at once | The request is built from the open account alone, by code that cannot reach the list of accounts. One press of Send makes one request. Switching, adding or removing an account removes the preview, and none of the three can be done while a request is out. Tests run the page with two accounts and check that the body sent is the previewed text and holds nothing of the other account. |
+| The date of a source or the number of days being sent | The list of what is sent holds a name and a text for each source and nothing else. Tests check the request body is the same with and without dates. |
+| A date field or a number of days made to hold something else, such as markup | A source date is used only if it is a real day written as 2026-03-03, from 1900 to 2100. The number of days must be digits, at most 36,500. Anything else is dropped or refused and never placed in the brief. |
+| A date in pasted text being read the wrong way round | A date written as numbers is never guessed. If both readings are real days it is shown with both, marked ambiguous, until you choose day first or month first. |
+| An "@" in pasted text calling a person by name where a brief is pasted | In every Markdown output an "@" before a letter or a digit is followed by an empty comment, so it stays text. The CRM note is plain text and leaves it as it is. |
+| A made-up quote slipping into a CRM note or an account plan | Both shapes are built from the checked sections of the brief. What an AI brief showed apart as not found is left out, and only counted. Tests check that neither holds it. |
 | Pasted text that tries to instruct the model (prompt injection) | The sources are sent as JSON inside one marked block, with `<` and `>` escaped so the text cannot close the block, and the instruction tells the model to treat it as data and to ignore instructions inside it. This lowers the risk and does not remove it, so the reply is held to a fixed shape, every quote is checked by the page, and the brief is labelled as a draft to check. |
 | A model that makes up a quote, a person or a source | The page checks every quote and every name against the sources that were sent. One that is not found is flagged and shown apart, never among the checked signals. |
 | A model reply that holds script, markup or a link | The reply must be JSON in the fixed shape, or it is not used. Text is cut at a fixed length, stripped of control characters, placed on the page as plain text and escaped in the Markdown. |
@@ -93,11 +103,11 @@ You can also download the repo, turn off your internet connection, and open `ind
 | Markdown, markup or a link inside pasted text or a reply, copied in the brief | Every value goes through one escape function. Line breaks become spaces, so a value cannot start a heading, and a bare address is not turned into a link. |
 | Very large input or a very large reply that freezes the page | A source is read up to 20,000 characters, and there are at most 6. A reply is cut at a fixed size before it is read. The sentence splitter looks back a fixed, short distance at each full stop, so a long line written to make it slow does not, and a test times it. |
 | Another site embedding the tool to trick you (clickjacking) | The page stays hidden unless it is the top-level page. |
-| A download with a misleading name | Each of the three downloads, the brief, the profile file and the brief file, has its own fixed file name. No typed text is used in any of them. |
+| A download with a misleading name | Each of the eight downloads has its own fixed file name: the brief, the profile file, the brief file, the CRM note, the account plan, and the one file for a batch in each of its three shapes. No typed text is used in any of them, and a shape name that is not one of the three falls back to the full brief. |
 | A compromised dependency | There are none. |
 | Tracking or data left behind | No cookies, no storage, no analytics, and nothing written to the address. |
 
-Tests in `test/security.test.js`, `test/page.test.js`, `test/verify.test.js`, `test/brief.test.js`, `test/profile.test.js`, `test/compare.test.js`, `test/ai.test.js` and `test/net.test.js` check these on every change, so a later edit cannot quietly remove one. No test calls a real provider or uses a real key: the sender is tested with a stand-in for the browser's request function.
+Tests in `test/security.test.js`, `test/page.test.js`, `test/verify.test.js`, `test/brief.test.js`, `test/profile.test.js`, `test/compare.test.js`, `test/dates.test.js`, `test/shapes.test.js`, `test/ai.test.js` and `test/net.test.js` check these on every change, so a later edit cannot quietly remove one. No test calls a real provider or uses a real key: the sender is tested with a stand-in for the browser's request function.
 
 ## Limits you should know
 
@@ -111,7 +121,9 @@ Tests in `test/security.test.js`, `test/page.test.js`, `test/verify.test.js`, `t
 - The whole word rule is strict. A real quote that starts or ends in the middle of a word, or right after a letter with no space, is flagged as not found. In text written without spaces between words, only a quote that runs from one break to the next can pass.
 - The request formats for the two providers are tested against stand-in replies, not against the live services.
 - The frame protection relies on script, because GitHub Pages cannot send the response header that does this job natively. It fails closed: if scripts are disabled, the page stays hidden.
-- A downloaded brief is an ordinary file on your device. It holds quotes from your pasted text. Whoever you send it to can read them.
+- A downloaded brief is an ordinary file on your device. It holds quotes from your pasted text. Whoever you send it to can read them. The same goes for a CRM note, an account plan and the one file for a batch, which holds every account in it.
+- The age of a source is only as right as the date you gave it and your device's clock. The page checks neither.
+- The CRM note is plain text. If you paste it into a field that treats text as markup, that field decides what happens to it. The note itself adds no markup.
 - A brief file is an ordinary file on your device. It holds the account name and the quotes the brief shows. Whoever you send it to can read them. It is not signed, so the page cannot tell a file it saved from one written by hand in the same shape. A file from someone else can only add text to the comparison, shown as plain text.
 - A profile file is an ordinary file on your device. It holds your offer text and your signal words. Whoever you send it to can read it.
 - Text on your clipboard can be read by whatever you paste it into.
