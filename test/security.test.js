@@ -924,6 +924,7 @@ test("the README lists every other tool in the series, each with its page and it
       ["https://seankhenry.com/tools/call-transcript-to-crm-notes", "https://github.com/shenrydev/call-transcript-to-crm-notes"],
       ["https://seankhenry.com/tools/sales-capacity-planner", "https://github.com/shenrydev/sales-capacity-planner"],
       ["https://seankhenry.com/tools/cac-payback-ltv-calculator", "https://github.com/shenrydev/cac-payback-ltv-calculator"],
+      ["https://seankhenry.com/tools/sales-commission-calculator", "https://github.com/shenrydev/sales-commission-calculator"],
     ]
   );
   assert.doesNotMatch(section, /account-research-brief/i);
