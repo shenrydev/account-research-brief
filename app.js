@@ -19,11 +19,21 @@
   var MD_NAME = Report.FILE_NAME;
   var PROFILE_NAME = Profile.FILE_NAME;
   var BRIEF_NAME = Compare.FILE_NAME;
+  var NOTE_NAME = Report.SHAPES.note.file;
+  var PLAN_NAME = Report.SHAPES.plan.file;
   var START_NAMES = ["Notes", "CRM row", "Company site", "Press release", "Source 5", "Source 6"];
 
   // Everything the page knows. All of it is gone on reload.
-  // `sources` holds the text boxes as typed: { name, text }.
+  // `accounts` is the batch: up to five accounts, each with its own name,
+  // sources and AI brief. `current` is the one being worked on. Its parts
+  // are held in the variables below while it is open, and put back in the
+  // list by stash() before the list is read.
+  var accounts = [];
+  var current = 0;
+  // `sources` holds the text boxes of the open account as typed: { name, text, date }.
   var sources = [];
+  // The number of days typed into "flag sources older than", or nothing.
+  var staleDays = "";
   var categories = Extract.defaultCategories();
   // Which sources are left out of an AI request, by position.
   var unticked = [];
@@ -34,6 +44,8 @@
   var view = "rules";
   var previewPlan = null;
   var active = null;
+  // True from the press of Send until the run ends.
+  var sending = false;
   var runToken = 0;
 
   // The earlier brief loaded from a brief file to compare with, already
@@ -122,9 +134,96 @@
 
   function blankSources() {
     return [
-      { name: START_NAMES[0], text: "" },
-      { name: START_NAMES[1], text: "" },
+      { name: START_NAMES[0], text: "", date: "" },
+      { name: START_NAMES[1], text: "", date: "" },
     ];
+  }
+
+  // How the rules read a date such as 03/04/2026: the user's choice, or nothing.
+  function readOptions() {
+    return { dateOrder: byId("date-order").value };
+  }
+
+  // ---- The batch of accounts ---------------------------------------------
+
+  function newAccount(name, list) {
+    return { name: name, sources: list, unticked: [], aiBrief: null, aiStale: false, view: "rules" };
+  }
+
+  // Puts the open account's parts back in the list.
+  function stash() {
+    var account = accounts[current];
+    account.name = byId("account").value;
+    account.sources = sources;
+    account.unticked = unticked;
+    account.aiBrief = aiBrief;
+    account.aiStale = aiStale;
+    account.view = view;
+  }
+
+  // Opens one account of the list: its parts become the ones being worked on.
+  function openAccount(index) {
+    current = index;
+    var account = accounts[index];
+    byId("account").value = account.name;
+    sources = account.sources;
+    unticked = account.unticked;
+    aiBrief = account.aiBrief;
+    aiStale = account.aiStale;
+    view = account.view;
+  }
+
+  function accountName(account) {
+    return Extract.tidy(account.name).slice(0, Extract.LIMITS.account);
+  }
+
+  function accountWords(index) {
+    var name = accountName(accounts[index]);
+    return "Account " + (index + 1) + (name === "" ? " (no name yet)" : ": " + name);
+  }
+
+  // The brief of one account in the list: its AI brief when that is the one
+  // picked to show, or else the rules-only brief, with the age of each source.
+  function briefOf(account) {
+    var brief =
+      account.view === "ai" && account.aiBrief !== null
+        ? account.aiBrief
+        : Brief.fromRules({ account: accountName(account), offer: typed().offer }, Extract.extract(account.sources, categories, readOptions()));
+    return Brief.stamp(brief, today(), staleDays);
+  }
+
+  function renderAccounts() {
+    stash();
+    fillSelect(
+      byId("account-pick"),
+      accounts.map(function (account, index) {
+        return [String(index), accountWords(index)];
+      }),
+      String(current)
+    );
+    byId("account-pick").disabled = sending;
+    byId("add-account").disabled = sending || accounts.length >= Extract.LIMITS.accounts;
+    byId("remove-account").disabled = sending;
+    var many = accounts.length > 1;
+    byId("ai-account").hidden = !many;
+    byId("ai-account").textContent = many
+      ? "The AI brief is made for one account at a time. Picked now: " + accountWords(current) + ", " + (current + 1) + " of " + accounts.length + ". No other account is sent."
+      : "";
+  }
+
+  function switchAccount(index) {
+    if (sending || !(index >= 0 && index < accounts.length)) return;
+    stash();
+    openAccount(index);
+    invalidatePreview();
+    byId("copy-box").hidden = true;
+    byId("copy-text").value = "";
+    hideError("ai-error");
+    byId("ai-progress").textContent = "";
+    renderAccounts();
+    renderSources();
+    renderAiSources();
+    renderBrief();
   }
 
   // The positions of the sources that hold text and are ticked for sending.
@@ -176,15 +275,27 @@
       sourcesChanged();
     });
     box.appendChild(field("Text of source " + number, text, "source-text-" + number));
+
+    // The browser's own date field: it gives a day as 2026-03-03 or nothing.
+    var date = make("input");
+    date.type = "date";
+    date.min = "1900-01-01";
+    date.max = "2100-12-31";
+    date.value = Extract.cleanDay(sources[index].date);
+    date.addEventListener("input", function () {
+      sources[index].date = Extract.cleanDay(date.value);
+      sourcesChanged();
+    });
     count.textContent = countText(index);
     if (sources[index].text.length > Extract.LIMITS.sourceChars) count.className = "help warn";
     box.appendChild(count);
+    box.appendChild(field("Date of source " + number + " (optional), the day it was written or copied", date, "source-date-" + number));
 
     var remove = make("button", "button button-small", "Remove source " + number);
     remove.type = "button";
     remove.id = "remove-source-" + number;
     remove.addEventListener("click", function () {
-      if (sources.length === 1) sources = [{ name: START_NAMES[0], text: "" }];
+      if (sources.length === 1) sources = [{ name: START_NAMES[0], text: "", date: "" }];
       else sources.splice(index, 1);
       unticked.splice(index, 1);
       renderSources();
@@ -215,12 +326,16 @@
 
   // ---- The brief --------------------------------------------------------
 
-  function rulesBrief() {
-    return Brief.fromRules(typed(), Extract.extract(sources, categories));
+  // The brief of the open account, as it is shown.
+  function shownBrief() {
+    stash();
+    return briefOf(accounts[current]);
   }
 
-  function shownBrief() {
-    return view === "ai" && aiBrief !== null ? aiBrief : rulesBrief();
+  // The brief of every account in the batch, in page order.
+  function allBriefs() {
+    stash();
+    return accounts.map(briefOf);
   }
 
   function itemNode(item) {
@@ -297,11 +412,15 @@
         : "The AI brief was written from, and checked against, the sources you sent.";
     }
     var brief = shownBrief();
+    renderBatch();
+    byId("brief-which").hidden = accounts.length < 2;
+    byId("brief-which").textContent = accounts.length < 2 ? "" : "Account " + (current + 1) + " of " + accounts.length + " in this batch.";
     byId("results-empty").hidden = !brief.empty;
     byId("results-body").hidden = brief.empty;
     if (brief.empty) {
       empty(byId("brief-sections"));
       empty(byId("brief-offer"));
+      empty(byId("brief-stale"));
       return;
     }
     byId("brief-account").textContent = brief.account === "" ? "Account brief" : brief.account;
@@ -312,10 +431,15 @@
       ": " +
       brief.sources
         .map(function (source) {
-          return source.name + " (" + withCommas(source.chars) + " characters)";
+          return source.name + " (" + withCommas(source.chars) + " characters" + (Report.showAges(brief) ? ", " + Report.ageWords(source) : "") + ")";
         })
         .join("; ") +
       ".";
+    var stale = byId("brief-stale");
+    empty(stale);
+    Report.staleParts(brief).forEach(function (part) {
+      stale.appendChild(make("p", part.kind === "stale" ? "help warn" : "help", Report.stalePartText(part)));
+    });
     var long = [];
     if (brief.mode === "rules")
       sources.forEach(function (source, index) {
@@ -344,6 +468,46 @@
       holder.appendChild(sectionNode(part, part.id === "signals" ? brief.unverified : null));
     });
     renderCompare(brief);
+  }
+
+  // The list of accounts above the brief, shown when there is more than one.
+  // It reads only the names, the lengths and the dates, so it stays quick.
+  function renderBatch() {
+    var box = byId("batch");
+    var list = byId("batch-list");
+    empty(list);
+    box.hidden = accounts.length < 2;
+    if (accounts.length < 2) return;
+    accounts.forEach(function (account, index) {
+      var withText = Extract.cleanSources(account.sources).filter(function (source) {
+        return source.text.trim() !== "";
+      });
+      var light = Brief.stamp(
+        {
+          sources: withText.map(function (source) {
+            return { name: source.name, chars: source.text.length, date: source.date };
+          }),
+        },
+        today(),
+        staleDays
+      );
+      var words = accountWords(index) + ". ";
+      if (withText.length === 0) words += "Nothing pasted yet.";
+      else {
+        words += (account.view === "ai" && account.aiBrief !== null ? "AI brief" : "Rules-only brief") + " from " + plural(withText.length, "source", "sources") + ".";
+        if (light.freshness.limit !== null) words += " " + plural(light.freshness.stale, "source", "sources") + " older than " + plural(light.freshness.limit, "day", "days") + ".";
+        if (light.freshness.undated > 0) words += " " + plural(light.freshness.undated, "source has", "sources have") + " no date.";
+      }
+      if (index === current) words += " Shown below.";
+      list.appendChild(make("li", index === current ? "batch-current" : "", words));
+    });
+  }
+
+  // One file for the whole batch, in the shape picked beside the button.
+  function saveBatch() {
+    var shape = byId("batch-shape").value;
+    var known = Object.prototype.hasOwnProperty.call(Report.SHAPES, shape) ? Report.SHAPES[shape] : Report.SHAPES.brief;
+    saveFile(Report.buildBatch(shape, allBriefs()), known.type, known.batchFile, "One file downloaded with " + plural(accounts.length, "account", "accounts") + ".", "batch-status");
   }
 
   // ---- Compare with an earlier brief -------------------------------------
@@ -454,9 +618,9 @@
     area.select();
   }
 
-  function copyText(text, doneMessage, boxLabel) {
+  function copyText(text, doneMessage, boxLabel, statusId) {
     function done() {
-      setStatus("copy-status", doneMessage);
+      setStatus(statusId || "copy-status", doneMessage);
     }
     function fallback() {
       var area = document.createElement("textarea");
@@ -479,7 +643,8 @@
   }
 
   // The download is built in the browser and saved straight to the device,
-  // always under one of the three fixed names above.
+  // always under a fixed name: one of the five above, or one of the three
+  // names for a batch that report.js holds. No typed text is in any of them.
   function saveFile(text, type, fileName, doneMessage, statusId) {
     try {
       var blob = new Blob([text], { type: type });
@@ -587,6 +752,18 @@
           ". Nothing is sent until you preview and press Send.";
   }
 
+  // The date of each source that would be sent, in the order it is sent.
+  // The dates are not sent. They are kept so the AI brief can show them.
+  // If the list does not line up with what is sent, no date is kept.
+  function sentDates(count) {
+    var list = Extract.cleanSources(sources);
+    var dates = [];
+    tickedPositions().forEach(function (position) {
+      if (list[position] && list[position].text.trim() !== "") dates.push(list[position].date);
+    });
+    return dates.length === count ? dates : [];
+  }
+
   // Everything one run would send, worked out before anything is sent.
   function buildPlan() {
     var provider = byId("provider").value;
@@ -603,6 +780,7 @@
       input: { account: now.account, sell: now.offer.sell, buyers: now.offer.buyers },
       context: now,
       fields: fields,
+      dates: sentDates(fields.length),
       jobs: [{}],
     };
   }
@@ -624,7 +802,8 @@
     }
     previewPlan = plan;
     var host = Net.ENDPOINTS[plan.provider].split("/")[2];
-    byId("ai-preview-count").textContent = "This will send 1 request to " + host + ". Nothing has been sent yet.";
+    byId("ai-preview-count").textContent =
+      "This will send 1 request to " + host + (accounts.length > 1 ? ", for " + accountWords(current) + " only" : "") + ". Nothing has been sent yet.";
     byId("ai-preview-what").textContent =
       "It holds the account name, your offer text and " +
       plural(plan.fields.length, "source", "sources") +
@@ -645,6 +824,9 @@
     byId("ai-send").disabled = running;
     byId("ai-preview").disabled = running;
     byId("ai-stop").disabled = !running;
+    // The account cannot be switched while its request is out.
+    sending = running;
+    renderAccounts();
   }
 
   function sendPlan() {
@@ -681,6 +863,7 @@
         }
         // Every quote is checked against the sources that were sent.
         aiBrief = Brief.fromAi(plan.context, reply.result, plan.fields, Verify);
+        Brief.setDates(aiBrief, plan.dates);
         aiStale = false;
         view = "ai";
         var failed = aiBrief.checked.failed;
@@ -752,9 +935,14 @@
   function clearAll() {
     resetAi();
     forgetKey();
-    sources = blankSources();
+    accounts = [newAccount("", blankSources())];
+    openAccount(0);
+    staleDays = "";
+    byId("stale-days").value = "";
+    byId("date-order").value = "";
+    byId("batch-shape").value = "brief";
+    hideError("stale-error");
     categories = Extract.defaultCategories();
-    byId("account").value = "";
     byId("sell").value = "";
     byId("buyers").value = "";
     byId("profile-file").value = "";
@@ -763,27 +951,45 @@
     byId("copy-text").value = "";
     clearProfileStatus();
     showCategories();
+    renderAccounts();
     renderSources();
     renderAiSources();
     renderBrief();
   }
 
-  function loadExample() {
+  function sampleAccount(name, list) {
+    return newAccount(
+      name,
+      list.map(function (source) {
+        return { name: source.name, text: source.text, date: source.date || "" };
+      })
+    );
+  }
+
+  // Replaces the whole batch with the made-up example: one account, or two.
+  function loadExample(batch) {
     resetAi();
-    sources = Sample.SOURCES.map(function (source) {
-      return { name: source.name, text: source.text };
-    });
-    byId("account").value = Sample.ACCOUNT;
+    accounts = [sampleAccount(Sample.ACCOUNT, Sample.SOURCES)];
+    if (batch) accounts.push(sampleAccount(Sample.SECOND.ACCOUNT, Sample.SECOND.SOURCES));
+    openAccount(0);
     byId("sell").value = Sample.OFFER.sell;
     byId("buyers").value = Sample.OFFER.buyers;
+    renderAccounts();
     renderSources();
     renderAiSources();
     renderBrief();
-    setStatus("load-status", "Example loaded. The company, the people and every number in it are made up.");
+    setStatus(
+      "load-status",
+      batch
+        ? "Batch example loaded: 2 accounts. The companies, the people and every number in them are made up."
+        : "Example loaded. The company, the people and every number in it are made up."
+    );
   }
 
-  sources = blankSources();
+  accounts = [newAccount("", blankSources())];
+  openAccount(0);
   renderProviders();
+  renderAccounts();
   showCategories();
   renderSources();
   renderAiSources();
@@ -791,18 +997,84 @@
 
   byId("add-source").addEventListener("click", function () {
     if (sources.length >= Extract.LIMITS.sources) return;
-    sources.push({ name: START_NAMES[sources.length], text: "" });
+    sources.push({ name: START_NAMES[sources.length], text: "", date: "" });
     renderSources();
     byId("source-name-" + sources.length).focus();
   });
 
-  byId("load-example").addEventListener("click", loadExample);
+  byId("load-example").addEventListener("click", function () {
+    loadExample(false);
+  });
+  byId("load-batch").addEventListener("click", function () {
+    loadExample(true);
+  });
+
+  byId("account-pick").addEventListener("change", function () {
+    var picked = byId("account-pick").value;
+    // The value is a place in the list, written by this page. Anything else is ignored.
+    if (/^\d$/.test(picked)) switchAccount(Number(picked));
+  });
+
+  byId("add-account").addEventListener("click", function () {
+    if (sending || accounts.length >= Extract.LIMITS.accounts) return;
+    stash();
+    accounts.push(newAccount("", blankSources()));
+    switchAccount(accounts.length - 1);
+    byId("account").focus();
+    setStatus("account-status", "Account " + accounts.length + " added. It has its own sources.");
+  });
+
+  byId("remove-account").addEventListener("click", function () {
+    if (sending) return;
+    stash();
+    if (accounts.length === 1) accounts = [newAccount("", blankSources())];
+    else accounts.splice(current, 1);
+    openAccount(Math.min(current, accounts.length - 1));
+    invalidatePreview();
+    renderAccounts();
+    renderSources();
+    renderAiSources();
+    renderBrief();
+    byId("account-pick").focus();
+    setStatus("account-status", "Account removed, with its sources and its brief.");
+  });
+
+  byId("stale-days").addEventListener("input", function () {
+    var read = Brief.readLimit(byId("stale-days").value);
+    if (read.ok) hideError("stale-error");
+    else showError("stale-error", "Type a whole number of days from 0 to " + withCommas(Brief.MAX_LIMIT) + ", or leave it empty. Nothing is flagged until then.");
+    staleDays = read.days === null ? "" : String(read.days);
+    renderBrief();
+  });
+
+  byId("date-order").addEventListener("change", renderBrief);
+
+  byId("download-batch").addEventListener("click", saveBatch);
+
+  byId("copy-note").addEventListener("click", function () {
+    copyText(Report.build("note", shownBrief()), "CRM note copied.", "Copy this text", "shape-status");
+  });
+
+  byId("download-note").addEventListener("click", function () {
+    saveFile(Report.build("note", shownBrief()), Report.SHAPES.note.type, NOTE_NAME, "CRM note downloaded.", "shape-status");
+  });
+
+  byId("copy-plan").addEventListener("click", function () {
+    copyText(Report.build("plan", shownBrief()), "Account plan copied as Markdown.", "Copy this text", "shape-status");
+  });
+
+  byId("download-plan").addEventListener("click", function () {
+    saveFile(Report.build("plan", shownBrief()), Report.SHAPES.plan.type, PLAN_NAME, "Account plan downloaded.", "shape-status");
+  });
   byId("clear").addEventListener("click", function () {
     clearAll();
     setStatus("load-status", "Everything cleared, the key included.");
   });
 
-  byId("account").addEventListener("input", offerChanged);
+  byId("account").addEventListener("input", function () {
+    offerChanged();
+    renderAccounts();
+  });
   byId("sell").addEventListener("input", offerChanged);
   byId("buyers").addEventListener("input", offerChanged);
 

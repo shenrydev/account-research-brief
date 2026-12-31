@@ -48,6 +48,19 @@
           text stays in this page.
         </p>
         <div class="field">
+          <label for="account-pick">Account to work on</label>
+          <select id="account-pick" aria-describedby="account-help"></select>
+          <p class="help" id="account-help">
+            Up to 5 accounts in one batch. Each account has its own name, its own sources and its
+            own brief. Your offer and your signal words are shared by all of them.
+          </p>
+        </div>
+        <div class="actions account-actions">
+          <button type="button" id="add-account" class="button">Add an account</button>
+          <button type="button" id="remove-account" class="button">Remove this account</button>
+          <span id="account-status" class="help" role="status"></span>
+        </div>
+        <div class="field">
           <label for="account">Account name (optional)</label>
           <input id="account" type="text" maxlength="80" autocomplete="off" spellcheck="false" />
         </div>
@@ -55,9 +68,33 @@
         <p class="help" id="source-caps">
           Up to 6 sources, 20,000 characters each. Longer text is cut at that length and the page says so.
         </p>
+        <div class="settings">
+          <div class="field">
+            <label for="stale-days">Flag sources older than this many days (optional)</label>
+            <input id="stale-days" type="text" inputmode="numeric" maxlength="5" autocomplete="off" spellcheck="false" aria-describedby="stale-help" />
+            <p class="help" id="stale-help">
+              There is no built-in number. Leave it empty and nothing is flagged. Age runs from the
+              date you give a source to today, by this device's clock.
+            </p>
+          </div>
+          <div class="field">
+            <label for="date-order">How to read a date such as 03/04/2026</label>
+            <select id="date-order" aria-describedby="order-help">
+              <option value="">Not chosen: mark it as ambiguous</option>
+              <option value="dmy">Day first: 3 April 2026</option>
+              <option value="mdy">Month first: 4 March 2026</option>
+            </select>
+            <p class="help" id="order-help">
+              This is for dates found in your pasted text. The page never guesses. Until you choose,
+              a date that could be read two ways is shown with both readings.
+            </p>
+          </div>
+        </div>
+        <p id="stale-error" class="error" role="alert" hidden></p>
         <div class="actions">
           <button type="button" id="add-source" class="button">Add a source</button>
           <button type="button" id="load-example" class="button">Load an example</button>
+          <button type="button" id="load-batch" class="button">Load a batch example</button>
           <button type="button" id="clear" class="button">Clear everything</button>
           <span id="load-status" class="help" role="status"></span>
         </div>
@@ -110,6 +147,26 @@
 
       <section id="results" class="results" aria-labelledby="results-title" tabindex="-1">
         <h2 id="results-title">3. The brief</h2>
+        <div id="batch" class="batch no-print" hidden>
+          <h3 id="batch-title">All accounts in this batch</h3>
+          <ul id="batch-list" class="plain"></ul>
+          <div class="field">
+            <label for="batch-shape">What to put in the one file</label>
+            <select id="batch-shape">
+              <option value="brief">Full briefs, as Markdown</option>
+              <option value="note">CRM notes, as plain text</option>
+              <option value="plan">Account plans, as Markdown</option>
+            </select>
+          </div>
+          <div class="actions">
+            <button type="button" id="download-batch" class="button">Download all accounts in one file</button>
+            <span id="batch-status" class="help" role="status"></span>
+          </div>
+          <p class="help">
+            The one file holds a part for each account, each built on its own from that account's
+            own sources. The brief below is for the account picked in step 1.
+          </p>
+        </div>
         <p id="results-empty" class="body">Paste some text above, or press "Load an example", and the brief appears here as you type.</p>
         <div id="results-body" hidden>
           <div class="field no-print" id="view-field" hidden>
@@ -120,9 +177,11 @@
             </select>
             <p class="help" id="view-note"></p>
           </div>
+          <p id="brief-which" class="help" hidden></p>
           <p id="brief-account" class="headline"></p>
           <p id="brief-note" class="mode-note"></p>
           <p id="brief-sources" class="help"></p>
+          <div id="brief-stale"></div>
           <p id="brief-cut" class="help warn" hidden></p>
           <div id="brief-offer"></div>
           <div id="brief-sections"></div>
@@ -131,6 +190,21 @@
             <button type="button" id="download-md" class="button">Download .md</button>
             <button type="button" id="print" class="button">Print</button>
             <span id="copy-status" class="help" role="status"></span>
+          </div>
+          <div class="shapes no-print">
+            <h3 id="shapes-title">The same brief in two shorter shapes</h3>
+            <p class="body">
+              A short note for a CRM record, as plain text, and a one-page account plan, as
+              Markdown. Both are put together by fixed rules from the brief above. They add nothing
+              of their own, and they leave out anything shown apart as not found in your sources.
+            </p>
+            <div class="actions">
+              <button type="button" id="copy-note" class="button">Copy CRM note</button>
+              <button type="button" id="download-note" class="button">Download CRM note</button>
+              <button type="button" id="copy-plan" class="button">Copy account plan</button>
+              <button type="button" id="download-plan" class="button">Download account plan</button>
+              <span id="shape-status" class="help" role="status"></span>
+            </div>
           </div>
           <div id="copy-box" class="copy-box no-print" hidden>
             <label for="copy-text" id="copy-box-label">Copy this text</label>
@@ -202,6 +276,12 @@
             limit and only the access it needs, and revoke it when you are done.
           </li>
           <li>
+            <strong>One account at a time.</strong> With several accounts in a batch, the AI brief
+            is made for the account picked in step 1 and no other. Each account needs its own
+            preview and its own press of Send. The dates you give your sources, the number of days
+            and the way to read dates are not sent.
+          </li>
+          <li>
             <strong>A draft to check.</strong> A model can be wrong, and text inside a pasted source
             could try to steer it. A checked quote shows the words are in your text, not that the
             model read them correctly.
@@ -230,6 +310,7 @@
           <span id="key-status" class="help" role="status">No key held.</span>
         </div>
 
+        <p id="ai-account" class="body" hidden></p>
         <fieldset class="columns">
           <legend>Sources to send</legend>
           <div id="ai-sources" class="checks"></div>
@@ -281,6 +362,34 @@
             quarter, or as a year after a word such as "in" or "by".
           </li>
           <li>
+            <strong>Dates written as numbers.</strong> Two numbers and a four digit year with the
+            same mark between them, such as 03/04/2026, 3.4.2026 or 03-04-2026. If only one reading
+            is a real day, as in 25/04/2026, that reading is shown. If both are, the page shows both
+            and marks the date ambiguous until you choose day first or month first. Numbers that
+            are no real day, such as 31/02/2026, are not listed as a date.
+          </li>
+          <li>
+            <strong>The age of a source.</strong> The whole days from the date you give a source to
+            today. A source is flagged when its age is more than the number of days you type. A
+            source with no date is never called old or fresh: the brief says its age is not known.
+          </li>
+          <li>
+            <strong>Several accounts.</strong> Each account in a batch is worked out on its own, with
+            the same offer, signal words and settings. The one file holds a short list of the
+            accounts and then each account's part.
+          </li>
+          <li>
+            <strong>The CRM note.</strong> Plain text from the brief that is shown: up to 2 lines on
+            what the company does, up to 5 signals (the first of each group, in the order of the
+            brief), up to 5 people, up to 8 numbers and 8 dates, and up to 3 gaps.
+          </li>
+          <li>
+            <strong>The account plan.</strong> Markdown with nine fixed sections: account snapshot,
+            sources and their age, signals, people and roles, dates, priorities, questions, gaps and
+            risks, and next steps. In a rules-only brief the priorities, questions and next steps
+            are left for you to fill in.
+          </li>
+          <li>
             <strong>Judgement sections.</strong> Likely priorities and questions for a first call are
             marked "needs a model or a person" in the rules-only brief. The rules never write them.
           </li>
@@ -304,7 +413,18 @@
           </li>
           <li>It knows nothing that is not in your pasted text. It cannot tell you if the text is wrong or out of date.</li>
           <li>Up to 6 sources of 20,000 characters each, an account name of 80 characters and 600 characters for each offer box.</li>
-          <li>English wording only. Names in other scripts, and dates written as 03/04/2026, are not found.</li>
+          <li>
+            English wording only. Names in other scripts are not found. A date written as numbers
+            needs a four digit year, so 03/04/26 is not found.
+          </li>
+          <li>
+            Up to 5 accounts in one batch. The AI brief is made for one account at a time. Printing
+            prints the brief that is shown, not the whole batch.
+          </li>
+          <li>
+            The date of a source is whatever you type. The page cannot check it, and a source with
+            no date is never flagged as old.
+          </li>
           <li>
             A checked quote proves the words are in your sources. It does not prove the model's
             reading of them, its summary, its priorities or its questions.

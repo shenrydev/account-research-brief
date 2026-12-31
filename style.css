@@ -138,6 +138,7 @@ h4 {
 input[type="text"],
 input[type="number"],
 input[type="password"],
+input[type="date"],
 input[type="file"],
 select,
 textarea {
@@ -570,6 +571,35 @@ legend {
 
 /* The printed brief: the six sections on white, without the controls,
    sized to fit one page when the brief is a usual length. */
+/* The list of accounts in a batch, and the two shorter shapes. */
+.batch {
+  margin: 0 0 1.75rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.batch h3,
+.shapes h3 {
+  margin-top: 0;
+}
+
+.shapes {
+  margin-top: 1.75rem;
+}
+
+.shapes .actions {
+  margin-top: 0.75rem;
+}
+
+.account-actions {
+  margin: 0 0 1.25rem;
+}
+
+#brief-stale p {
+  margin: 0.2rem 0;
+}
+
 /* What changed since an earlier brief. */
 .compare {
   margin-top: 1.75rem;
