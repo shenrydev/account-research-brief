@@ -409,3 +409,68 @@ test("a long run of dates joined by hyphens does not slow the rules", () => {
   Extract.extract([{ name: "Notes", text: "03/04/2026-".repeat(3000) + " " + "1/2/".repeat(8000) + " " + "12-".repeat(12000) }], null, { dateOrder: "" });
   assert.ok(Date.now() - started < 3000);
 });
+
+// ---- A chain of joined dates of any length ----
+
+const day = (n) => String(n).padStart(2, "0") + "/04/2026";
+for (const count of [4, 5, 6, 8]) {
+  for (const mark of ["-", "/", "."]) {
+    test(`every one of ${count} dates joined by ${JSON.stringify(mark)} is read, the fifth onward too`, () => {
+      const dates = Array.from({ length: count }, (_, i) => day(13 + i * 2));
+      for (const order of ["", "dmy", "mdy"]) {
+        const found = datesOf(`Trial runs ${dates.join(mark)} this year.`, order);
+        assert.deepEqual(found.map((item) => item.split(",")[0]), dates, order);
+        found.forEach((item, index) => assert.deepEqual([item], datesOf(`Due ${dates[index]}.`, order)));
+      }
+    });
+  }
+}
+
+test("a chain of five dates that can each be read two ways counts five ambiguous dates", () => {
+  const text = "03/04/2026-05/04/2026-07/04/2026-09/04/2026-11/04/2026";
+  assert.deepEqual(datesOf(`Runs ${text}.`, "").map((item) => item.split(",")[0]), text.split("-"));
+  assert.equal(Extract.extract([{ name: "Notes", text: `Runs ${text}.` }]).ambiguousDates, 5);
+});
+
+test("a date that is no real day inside a chain does not stop the dates after it from being read", () => {
+  assert.deepEqual(datesOf("Runs 13/04/2026-31/02/2026-15/04/2026-99/99/2026-17/04/2026-19/04/2026.", "").map((item) => item.split(",")[0]), ["13/04/2026", "15/04/2026", "17/04/2026", "19/04/2026"]);
+});
+
+const LONG = "03/04/2026-05/04/2026-07/04/2026-09/04/2026-11/04/2026-13/04/2026";
+for (const text of ["A" + LONG, "1." + LONG, "1/2/3/2026-" + LONG.slice(11), "7-" + LONG, "x" + LONG, "2026-" + LONG, "12/" + LONG]) {
+  test(`in ${text} no date of a long chain that starts inside a longer run is read`, () => {
+    for (const order of ["", "dmy", "mdy"]) assert.deepEqual(datesOf(`Value ${text} here`, order).filter((found) => /read|ambiguous|can only/.test(found)), [], order);
+  });
+}
+
+test("a chain that is broken in the middle is read up to the break, and again from the next clean start", () => {
+  assert.deepEqual(datesOf("Runs 13/04/2026-15/04/2026-x17/04/2026-19/04/2026 and 21/04/2026-23/04/2026.", "").map((item) => item.split(",")[0]), ["13/04/2026", "15/04/2026", "21/04/2026", "23/04/2026"]);
+});
+
+// The budget on the clock is a wide one. The inputs are the worst the pattern can be given,
+// spread over six sources so that all 110,000 characters are read.
+test("110,000 characters of joined dates, or of text that only looks like them, do not slow the rules", () => {
+  const started = Date.now();
+  const sources = (text) => Array.from({ length: 6 }, (_, i) => ({ name: "Notes " + i, text: text.slice(i * 20000, (i + 1) * 20000) }));
+  for (const text of ["03/04/2026-".repeat(10000), "A" + "03/04/2026-".repeat(10000), "1/2/".repeat(27500), "12-".repeat(36666), "03/04/2026-x".repeat(9166), "3/4/20".repeat(18333), "2026-02-30 ".repeat(10000)]) {
+    assert.ok(text.length >= 109990 && text.length <= 110001, String(text.length));
+    assert.ok(Extract.extract(sources(text), null, { dateOrder: "" }).chars >= 109990);
+  }
+  assert.ok(Date.now() - started < 20000);
+});
+
+// ---- A date written year first must be a real day ----
+
+for (const text of ["2026-02-30", "2026-13-01", "2026-00-10", "2026-04-31", "2025-02-29", "2026-12-00", "2026-12-32"]) {
+  test(`${text} is no day that exists, so it is not listed as a date`, () => {
+    assert.deepEqual(datesOf(`Renewal due ${text} then.`, ""), []);
+    // A real day beside it is still listed.
+    assert.deepEqual(datesOf(`Renewal due ${text} or 2026-03-03.`, ""), ["2026-03-03"]);
+  });
+}
+
+for (const text of ["2026-02-28", "2024-02-29", "2026-12-31", "2026-01-01", "1999-04-30"]) {
+  test(`${text} is a real day written year first, so it is listed as written`, () => {
+    assert.deepEqual(datesOf(`Renewal due ${text} then.`, ""), [text]);
+  });
+}

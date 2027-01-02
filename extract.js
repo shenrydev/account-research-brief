@@ -443,10 +443,10 @@
       "|FY\\s?(?:" + YEAR + "|\\d{2})" +
       "|(?:in|by|since|during|until|before|after|early|mid|late|end of)\\s" + YEAR +
       // Two numbers and a year with the same mark between them, as 03/04/2026.
-      // It may not start right after one of those marks, so no part of a
-      // longer run of numbers is read, unless what stands before the mark
-      // is such a date itself, as in the range 03/04/2026-05/04/2026.
-      "|(?:(?<![\\/.-])|(?<=(?<![\\p{L}\\p{N}\\/.-])(?:\\d{1,2}[\\/.-]\\d{1,2}[\\/.-]" + YEAR + "[\\/.-]){1,3}))\\d{1,2}([\\/.-])\\d{1,2}\\1" + YEAR +
+      // One that starts right after one of those marks is only read when
+      // what stands before the mark is such a date itself. findDates checks
+      // that in code, so a chain of any length costs one step for each date.
+      "|\\d{1,2}([\\/.-])\\d{1,2}\\1" + YEAR +
       ")(?![\\p{L}\\p{N}])",
     "giu"
   );
@@ -524,15 +524,30 @@
     var ambiguous = 0;
     prepared.forEach(function (source) {
       var seen = [];
+      // Where the last date written as two numbers and a year ended, when
+      // it was one that may be read. -1 when there is none.
+      var chain = -1;
       DATE.lastIndex = 0;
       var match;
       while ((match = DATE.exec(source.text)) !== null && found.length < LIMITS.dates) {
         var text = match[0].replace(/\s+/g, " ").trim();
+        var numeric = /^\d{1,2}[\/.-]/.test(text);
+        if (numeric) {
+          // Right after a slash, a dot or a hyphen it is part of a longer
+          // run of numbers, as in 1/2/3/2026, and is not read, unless that
+          // mark joins it to a date that was read, as in the range
+          // 03/04/2026-05/04/2026, however many dates are joined.
+          var joined = match.index > 0 && /[\/.-]/.test(source.text[match.index - 1]);
+          if (joined && chain !== match.index - 1) continue;
+          chain = match.index + match[0].length;
+        }
         var id = text.toLowerCase();
         if (seen.indexOf(id) !== -1) continue;
         seen.push(id);
-        // The year-first form, 2026-03-03, starts with four digits and is not read here.
-        if (/^\d{1,2}[\/.-]/.test(text)) {
+        // A day written year first, 2026-03-03, must be a day that exists, like any other.
+        if (/^\d{4}-\d{2}-\d{2}$/.test(text) && cleanDay(text) === "") continue;
+        // The year-first form starts with four digits and is not read here.
+        if (numeric) {
           var reading = readNumericDate(text, order);
           // Two numbers and a year that are no real day, such as 31/02/2026, are not a date.
           if (reading === null) continue;
